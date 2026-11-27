@@ -477,6 +477,8 @@ pub(crate) struct Set {
     pub revision: String,
     /// The result of the call that made it, as it was returned.
     pub result: String,
+    /// What it held when it was committed. A move of its tables to disk releases their
+    /// memory from what the service holds ([`super::relocate`]), not from this figure.
     pub held: u64,
     /// The sets it was composed or allocated from: the named sets of a view's
     /// expression, and those of an allocation with the score sets its pools order by.
@@ -703,6 +705,11 @@ impl Registry {
 
     pub fn insert_projection(&mut self, projection: Arc<super::project::Projection>) {
         self.projections.push(projection);
+    }
+
+    /// Every committed occurrence projection, superseded ones included.
+    pub fn projections(&self) -> impl Iterator<Item = &Arc<super::project::Projection>> {
+        self.projections.iter()
     }
 
     pub fn refinement(&self, handle: &str) -> Option<Arc<Refinement>> {
@@ -1083,6 +1090,31 @@ pub(crate) struct Activity {
     pub bytes_returned: AtomicU64,
     /// Calls refused as not served by this revision.
     pub unsupported: AtomicU64,
+    /// Committed tables moved from memory to disk to make room for a job, and the
+    /// memory their memory forms took (task 3.4).
+    pub tables_moved: AtomicU64,
+    pub bytes_moved: AtomicU64,
+}
+
+/// How many counters of [`Activity::work`] there are.
+pub(crate) const WORK_COUNTERS: usize = 9;
+
+impl Activity {
+    /// The counters a job moves when it does work, by the names the overview gives
+    /// them: what a refused attempt of a job states it moved (task 3.4).
+    pub fn work(&self) -> [(&'static str, &AtomicU64); WORK_COUNTERS] {
+        [
+            ("archive_scans", &self.archive_scans),
+            ("bytes_unpacked", &self.bytes_unpacked),
+            ("rows_scored", &self.rows_scored),
+            ("scorer_loads", &self.scorer_loads),
+            ("membership_reads", &self.membership_reads),
+            ("rows_encoded", &self.rows_encoded),
+            ("genai_rows_issued", &self.genai_rows_issued),
+            ("genai_rows_submitted", &self.genai_rows_submitted),
+            ("evidence_bytes_disclosed", &self.evidence_bytes),
+        ]
+    }
 }
 
 /// Whether `bytes` of text of a source may be shown under `profile`: always to the
@@ -1129,20 +1161,17 @@ pub(crate) struct Shared {
 
 impl Shared {
     pub fn activity(&self) -> Value {
-        json!({
-            "archive_scans": self.activity.archive_scans.load(Ordering::Relaxed),
-            "bytes_unpacked": self.activity.bytes_unpacked.load(Ordering::Relaxed),
-            "rows_scored": self.activity.rows_scored.load(Ordering::Relaxed),
-            "scorer_loads": self.activity.scorer_loads.load(Ordering::Relaxed),
-            "membership_reads": self.activity.membership_reads.load(Ordering::Relaxed),
-            "rows_encoded": self.activity.rows_encoded.load(Ordering::Relaxed),
-            "genai_rows_issued": self.activity.genai_rows_issued.load(Ordering::Relaxed),
-            "genai_rows_submitted": self.activity.genai_rows_submitted.load(Ordering::Relaxed),
+        let mut counters = json!({
             "jobs_started": self.activity.jobs_started.load(Ordering::Relaxed),
-            "evidence_bytes_disclosed": self.activity.evidence_bytes.load(Ordering::Relaxed),
             "receipts_saved": self.activity.receipts_saved.load(Ordering::Relaxed),
             "receipts_opened": self.activity.receipts_opened.load(Ordering::Relaxed),
-        })
+            "tables_moved_to_disk": self.activity.tables_moved.load(Ordering::Relaxed),
+            "bytes_moved_to_disk": self.activity.bytes_moved.load(Ordering::Relaxed),
+        });
+        for (name, counter) in self.activity.work() {
+            counters[name] = json!(counter.load(Ordering::Relaxed));
+        }
+        counters
     }
 
     /// What the session was answered so far: tool calls, the bytes of their MCP tool

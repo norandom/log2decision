@@ -3,6 +3,8 @@
 //! service under test.
 #![allow(dead_code)]
 
+pub mod moves;
+
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};

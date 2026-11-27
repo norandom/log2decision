@@ -6,10 +6,17 @@
 //! A table in memory is held in the budget by the set that owns it. A table on disk
 //! holds nothing: whoever reads or writes it does so in blocks through a buffer of its
 //! own, which it has asked the budget for, or one cell at a time without a buffer.
+//!
+//! A committed table in memory can be moved to disk when memory runs short (task 3.4,
+//! [`Table::move_to_disk`]). Its bytes do not change, so neither do the handle,
+//! revision, membership or order of what owns it. Readers go on reading while the file
+//! is written, from the memory form; the disk form is published by one swap, which
+//! waits for the reads that started before it, and the memory form is let go only
+//! then.
 
 use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard};
 
 use l2d_core::L2dError;
 use l2d_core::memory::exact;
@@ -92,19 +99,38 @@ enum Backing {
     },
 }
 
+/// The bytes a move writes at a time, straight from the memory form: no buffer.
+const MOVE_CHUNK_BYTES: usize = 1024 * 1024;
+
 /// `len` bytes, in memory or in a file.
 pub(crate) struct Table {
-    backing: Backing,
+    /// Swapped at most once, from memory to disk, by [`Table::move_to_disk`]; a read
+    /// takes it for the one read.
+    backing: RwLock<Backing>,
     len: u64,
 }
 
 impl Table {
-    /// `len` bytes of `fill` in memory. The caller has asked the budget for them.
-    pub fn in_memory(len: u64, fill: u8) -> Self {
+    fn new(backing: Backing, len: u64) -> Self {
         Self {
-            backing: Backing::Memory(vec![fill; len as usize]),
+            backing: RwLock::new(backing),
             len,
         }
+    }
+
+    fn backing(&self) -> RwLockReadGuard<'_, Backing> {
+        self.backing.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn backing_mut(&mut self) -> &mut Backing {
+        self.backing
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// `len` bytes of `fill` in memory. The caller has asked the budget for them.
+    pub fn in_memory(len: u64, fill: u8) -> Self {
+        Self::new(Backing::Memory(vec![fill; len as usize]), len)
     }
 
     /// `len` zero bytes in the new file `name` of `dir`.
@@ -117,14 +143,14 @@ impl Table {
             .open(&path)
             .and_then(|file| file.set_len(len).map(|()| file))
             .map_err(|error| failed("creating", &path, &error))?;
-        Ok(Self {
-            backing: Backing::Disk {
+        Ok(Self::new(
+            Backing::Disk {
                 file,
                 path,
                 _dir: dir.clone(),
             },
             len,
-        })
+        ))
     }
 
     /// The file `name` of `dir`, written before, as a table of its `len` bytes: a table
@@ -149,23 +175,20 @@ impl Table {
                 ),
             });
         }
-        Ok(Self {
-            backing: Backing::Disk {
+        Ok(Self::new(
+            Backing::Disk {
                 file,
                 path,
                 _dir: dir.clone(),
             },
             len,
-        })
+        ))
     }
 
     /// `bytes` in memory as a table. The caller has asked the budget for them.
     pub fn from_bytes(bytes: Vec<u8>) -> Self {
         let len = bytes.len() as u64;
-        Self {
-            backing: Backing::Memory(bytes),
-            len,
-        }
+        Self::new(Backing::Memory(bytes), len)
     }
 
     pub fn byte_len(&self) -> u64 {
@@ -173,12 +196,12 @@ impl Table {
     }
 
     pub fn is_on_disk(&self) -> bool {
-        matches!(self.backing, Backing::Disk { .. })
+        matches!(*self.backing(), Backing::Disk { .. })
     }
 
     /// What the table takes in memory.
     pub fn held_bytes(&self) -> u64 {
-        match &self.backing {
+        match &*self.backing() {
             Backing::Memory(bytes) => bytes.capacity() as u64,
             Backing::Disk { .. } => 0,
         }
@@ -186,10 +209,80 @@ impl Table {
 
     /// What the table takes in the work directory.
     pub fn disk_bytes(&self) -> u64 {
-        match &self.backing {
+        match &*self.backing() {
             Backing::Memory(_) => 0,
             Backing::Disk { .. } => self.len,
         }
+    }
+
+    /// Moves a table in memory to the new file `name` of `dir` and returns what its
+    /// memory form took, which is free when this returns; 0 for a table on disk.
+    ///
+    /// The file is written straight from the memory form, which readers go on reading
+    /// meanwhile. The disk form is then published by one swap: it waits for the reads
+    /// that started before it, and reads after it read the file. The bytes are the
+    /// same in both forms, so a reader that reads some blocks before the swap and some
+    /// after reads one table. When writing the file fails, the file is removed and the
+    /// table stays in memory, unchanged.
+    ///
+    /// Nothing is allocated beyond the file's path and its handle; the caller has
+    /// asked the budget for those and for what the disk form keeps of them.
+    pub fn move_to_disk(&self, dir: &Arc<SetDir>, name: &str) -> Result<u64, L2dError> {
+        if self.is_on_disk() {
+            return Ok(0);
+        }
+        let path = dir.path().join(name);
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .and_then(|file| file.set_len(self.len).map(|()| file))
+            .map_err(|error| failed("creating", &path, &error))?;
+        let written: std::io::Result<bool> = match &*self.backing() {
+            Backing::Memory(bytes) => {
+                let mut at = 0u64;
+                bytes
+                    .chunks(MOVE_CHUNK_BYTES)
+                    .try_for_each(|chunk| {
+                        write_at(&file, at, chunk)?;
+                        at += chunk.len() as u64;
+                        Ok(())
+                    })
+                    .map(|()| true)
+            }
+            // Only the worker moves tables, one after the other.
+            Backing::Disk { .. } => Ok(false),
+        };
+        match written {
+            Ok(true) => {}
+            Ok(false) => {
+                drop(file);
+                let _ = std::fs::remove_file(&path);
+                return Ok(0);
+            }
+            Err(error) => {
+                drop(file);
+                let _ = std::fs::remove_file(&path);
+                return Err(failed("writing", &path, &error));
+            }
+        }
+        let disk = Backing::Disk {
+            file,
+            path,
+            _dir: dir.clone(),
+        };
+        let memory = std::mem::replace(
+            &mut *self.backing.write().unwrap_or_else(PoisonError::into_inner),
+            disk,
+        );
+        let freed = match &memory {
+            Backing::Memory(bytes) => bytes.capacity() as u64,
+            Backing::Disk { .. } => 0,
+        };
+        // No read uses it any more: the swap waited for the last one.
+        drop(memory);
+        Ok(freed)
     }
 
     fn beyond() -> L2dError {
@@ -205,7 +298,7 @@ impl Table {
         {
             return Err(Self::beyond());
         }
-        match &self.backing {
+        match &*self.backing() {
             Backing::Memory(bytes) => {
                 out.copy_from_slice(&bytes[at as usize..at as usize + out.len()]);
                 Ok(())
@@ -223,7 +316,7 @@ impl Table {
         {
             return Err(Self::beyond());
         }
-        match &mut self.backing {
+        match self.backing_mut() {
             Backing::Memory(bytes) => {
                 bytes[at as usize..at as usize + data.len()].copy_from_slice(data);
                 Ok(())
@@ -237,7 +330,7 @@ impl Table {
 
 impl Drop for Table {
     fn drop(&mut self) {
-        let backing = std::mem::replace(&mut self.backing, Backing::Memory(Vec::new()));
+        let backing = std::mem::replace(self.backing_mut(), Backing::Memory(Vec::new()));
         if let Backing::Disk { file, path, _dir } = backing {
             drop(file);
             let _ = std::fs::remove_file(&path);
@@ -266,7 +359,7 @@ impl Scores {
     /// [`Scores::bytes_for`].
     pub fn in_memory(rows: u64) -> Self {
         let mut table = Table::in_memory(Self::bytes_for(rows), 0);
-        if let Backing::Memory(bytes) = &mut table.backing {
+        if let Backing::Memory(bytes) = table.backing_mut() {
             for cell in bytes.as_chunks_mut::<4>().0 {
                 *cell = f32::NAN.to_le_bytes();
             }
@@ -288,6 +381,11 @@ impl Scores {
 
     pub fn disk_bytes(&self) -> u64 {
         self.table.disk_bytes()
+    }
+
+    /// The table, for a move to disk ([`Table::move_to_disk`]).
+    pub fn table(&self) -> &Table {
+        &self.table
     }
 
     pub fn get(&self, row: u64) -> Result<f32, L2dError> {
@@ -373,6 +471,141 @@ mod tests {
         assert!(score_in(&block, 2).is_nan());
         assert_eq!(disk.get(BLOCK_ROWS).unwrap(), 1.5);
         assert_eq!(disk.disk_bytes(), (BLOCK_ROWS + 3) * 4);
+    }
+
+    /// A table of `len` bytes that differ from row to row.
+    fn patterned(len: usize) -> (Table, Vec<u8>) {
+        let bytes: Vec<u8> = (0..len).map(|at| (at * 7 + at / 251) as u8).collect();
+        (Table::from_bytes(bytes.clone()), bytes)
+    }
+
+    #[test]
+    fn a_moved_table_reads_the_same_bytes_from_disk_and_frees_its_memory_form() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = SetDir::create(root.path().join("moved-1")).unwrap();
+        let len = 3 * MOVE_CHUNK_BYTES + 12_345;
+        let (table, bytes) = patterned(len);
+        let capacity = table.held_bytes();
+        let ((freed, path), heap) = crate::test_heap::measure(|| {
+            let freed = table.move_to_disk(&dir, "states.bin").unwrap();
+            (freed, dir.path().join("states.bin"))
+        });
+        assert_eq!(freed, capacity);
+        // The move writes from the memory form: it allocates its path and the
+        // handle of its file, not a copy.
+        assert!(
+            heap <= super::super::relocate::MOVE_FIXED_BYTES,
+            "a move allocated {heap} bytes at its peak"
+        );
+        assert!(table.is_on_disk());
+        assert_eq!(table.held_bytes(), 0);
+        assert_eq!(table.disk_bytes(), len as u64);
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        let mut out = vec![0u8; 70_001];
+        for at in [0, MOVE_CHUNK_BYTES - 5, len - out.len()] {
+            table.read(at as u64, &mut out).unwrap();
+            assert_eq!(out, bytes[at..at + out.len()]);
+        }
+        // A table on disk is not moved again.
+        assert_eq!(table.move_to_disk(&dir, "again.bin").unwrap(), 0);
+        assert!(!dir.path().join("again.bin").exists());
+        let dir_path = dir.path().to_path_buf();
+        drop(dir);
+        drop(table);
+        assert!(!path.exists() && !dir_path.exists());
+    }
+
+    #[test]
+    fn what_a_moved_table_keeps_in_memory_is_its_disk_form() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = SetDir::create(root.path().join("moved-1")).unwrap();
+        let (table, _) = patterned(200_000);
+        let freed = table.held_bytes();
+        let before = crate::test_heap::live();
+        assert_eq!(table.move_to_disk(&dir, "scores.bin").unwrap(), freed);
+        let kept = (crate::test_heap::live() + freed).saturating_sub(before);
+        assert!(
+            kept <= super::super::relocate::DISK_FORM_BYTES,
+            "the disk form keeps {kept} bytes"
+        );
+    }
+
+    #[test]
+    fn a_read_in_flight_keeps_the_memory_form_until_it_ends() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = SetDir::create(root.path().join("moved-1")).unwrap();
+        let (table, bytes) = patterned(300_000);
+        let table = Arc::new(table);
+        // A read that started before the move: it holds the memory form.
+        let reading = table.backing();
+        let mover = {
+            let (table, dir) = (table.clone(), dir.clone());
+            std::thread::spawn(move || table.move_to_disk(&dir, "occurrences.bin").unwrap())
+        };
+        let file = dir.path().join("occurrences.bin");
+        let started = std::time::Instant::now();
+        while std::fs::read(&file).map_or(true, |found| found != bytes) {
+            assert!(started.elapsed() < std::time::Duration::from_secs(30));
+            std::thread::yield_now();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        // The file is written; the swap waits for the read, which still reads memory.
+        assert!(
+            !mover.is_finished(),
+            "the move did not wait for a read in flight"
+        );
+        match &*reading {
+            Backing::Memory(memory) => assert_eq!(memory[..], bytes[..]),
+            Backing::Disk { .. } => panic!("the read in flight lost its memory form"),
+        }
+        drop(reading);
+        assert_eq!(mover.join().unwrap(), bytes.len() as u64);
+        assert!(table.is_on_disk());
+        let mut out = vec![0u8; bytes.len()];
+        table.read(0, &mut out).unwrap();
+        assert_eq!(out, bytes);
+    }
+
+    #[test]
+    fn readers_read_one_table_while_it_moves() {
+        use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+        let root = tempfile::tempdir().unwrap();
+        let dir = SetDir::create(root.path().join("moved-1")).unwrap();
+        let (table, bytes) = patterned(5 * MOVE_CHUNK_BYTES);
+        let (table, bytes) = (Arc::new(table), Arc::new(bytes));
+        let stop = Arc::new(AtomicBool::new(false));
+        let seen = Arc::new([AtomicU64::new(0), AtomicU64::new(0)]);
+        let readers: Vec<_> = (0..3)
+            .map(|reader| {
+                let (table, bytes, stop, seen) =
+                    (table.clone(), bytes.clone(), stop.clone(), seen.clone());
+                std::thread::spawn(move || {
+                    let mut block = vec![0u8; 16_384 + reader];
+                    let mut at = 0usize;
+                    // Until the table was read from disk at least once.
+                    while !stop.load(Ordering::Relaxed) || seen[1].load(Ordering::Relaxed) == 0 {
+                        let placement = table.is_on_disk() as usize;
+                        let end = (at + block.len()).min(bytes.len());
+                        table.read(at as u64, &mut block[..end - at]).unwrap();
+                        assert_eq!(block[..end - at], bytes[at..end], "at {at}");
+                        seen[placement].fetch_add(1, Ordering::Relaxed);
+                        at = if end == bytes.len() { 0 } else { end };
+                    }
+                })
+            })
+            .collect();
+        while seen[0].load(Ordering::Relaxed) < 100 {
+            std::thread::yield_now();
+        }
+        assert_eq!(
+            table.move_to_disk(&dir, "states.bin").unwrap(),
+            bytes.len() as u64
+        );
+        stop.store(true, Ordering::Relaxed);
+        for reader in readers {
+            reader.join().unwrap();
+        }
+        assert!(seen[0].load(Ordering::Relaxed) >= 100 && seen[1].load(Ordering::Relaxed) > 0);
     }
 
     #[test]

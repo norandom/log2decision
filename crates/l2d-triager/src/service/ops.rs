@@ -112,6 +112,9 @@ pub(crate) struct Worker<'a> {
     pub dirs: &'a mut u64,
     /// How long the job waited for the worker and the host before it ran.
     pub queue_ms: u64,
+    /// For a job that runs again after it was refused for memory: the committed
+    /// tables moved to disk for it ([`super::relocate`]).
+    pub moved: Option<super::relocate::Moved>,
 }
 
 impl Worker<'_> {
@@ -224,6 +227,10 @@ impl Cost {
                 },
             )
             .set("response_bytes", 0);
+        if let Some(moved) = worker.moved {
+            // What was moved to disk to make room before the job ran again.
+            self.set("moved_to_disk", moved.describe(worker.shared));
+        }
         Value::Object(self.fields)
     }
 }
