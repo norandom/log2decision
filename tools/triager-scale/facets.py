@@ -27,6 +27,16 @@ records without a time) and with its entries' days as the time of every occurren
 exist are timed apart. On the 1.3 fixture the declared timestamp is missing everywhere:
 its histogram is `time_unavailable` with the entries as the labelled alternative.
 
+With `--one-server` (task 3.4) the three projected snapshots of the two servers share
+one server: the fields snapshot, the timestamped one and its entries' days. Their
+occurrence tables take most of the memory, so the explicit re-scan is short of it and
+completes only once the committed tables were moved to disk; the leg fails unless the
+re-scan states such a move. The warm legs run over all three snapshots before the
+re-scan and again after it, over the moved tables, with the same checks and unchanged
+work counters.
+
+    python facets.py leg streamed --one-server ... (the same arguments)
+
 Standard library only; `run.py` gives the client, the legs' settings and the hashes.
 """
 
@@ -269,7 +279,15 @@ def rescan(server, snapshot, oracle, fixture, timings):
     check(rescanned["cost"]["archive_scans"], 1, "one read")
     check(rescanned["cost"]["rows_scored"], 0, "no scoring in the re-scan")
     after = counters(server, snapshot)
-    check(after["archive_scans"], before["archive_scans"] + 1, "the re-scan is one scan")
+    # A re-scan that ran again after committed tables were moved to disk for it (task
+    # 3.4) states what its refused attempt counted; the server counts that too.
+    refused = (rescanned["cost"].get("moved_to_disk") or {}).get("refused_attempt", {})
+    # A read refused before it ends is at most the one read the re-scan is.
+    if refused.get("archive_scans", 0) > 1:
+        raise Failed(f"the refused attempt of the re-scan counted {refused}")
+    check(after["archive_scans"], before["archive_scans"] + 1 + refused.get("archive_scans", 0),
+          "the re-scan is one scan, beside a refused attempt")
+    check(after["rows_scored"], before["rows_scored"], "nothing scored in the re-scan")
     status = server.ok("triager_inspect", {"v": 1, "handle": snapshot, "view": "fields",
                                            "field": "status"}, "values status")
     check(rows_of(status), oracle["rescan"]["page"]["rows"], "status values")
@@ -308,7 +326,8 @@ def leg(args):
     oracle = json.loads(args.oracle.read_text())
     time_oracle = json.loads(args.time_oracle.read_text())
     global_args, mcp_args = LEGS[args.name]
-    out = args.out / f"facets-{args.name}-{args.run}"
+    kind = "facets-one" if args.one_server else "facets"
+    out = args.out / f"{kind}-{args.name}-{args.run}"
     out.mkdir(parents=True, exist_ok=True)
     work = out / "work"
     harness = facets_hashes()
@@ -331,6 +350,9 @@ def leg(args):
 
     source = {"ref": "fixture", "entries": ["*.log"],
               "max_record_bytes": oracle["source"]["max_record_bytes"]}
+    if args.one_server:
+        return one_server(args, report, timings, servers, start, source, oracle, time_oracle,
+                          out, work, harness)
     try:
         # Server 1: the 1.3 fixture, its fields, the declared timestamp it does not have,
         # and the explicit re-scan.
@@ -382,39 +404,116 @@ def leg(args):
     except Failed as failure:
         report["failure"] = str(failure)
     finally:
-        report["timings"] = {kind: percentiles(values) for kind, values in timings.items()}
-        report["timings"]["all_warm"] = percentiles(
-            [value for kind, values in timings.items() for value in values])
-        report["warm_interactions"] = sum(len(values) for values in timings.values())
-        report["servers"] = {}
-        for name, server in servers:
-            entry = {"calls": len(server.calls),
-                     "line_bytes_returned": sum(call["line_bytes"] for call in server.calls),
-                     "call_log": [{key: call.get(key) for key in ("label", "ms", "ms_to_result",
-                                                                  "line_bytes")}
-                                  for call in server.calls]}
-            try:
-                entry["peak_working_set_bytes"] = server.close()
-            except Exception as error:  # noqa: BLE001 - the report says how the server ended
-                entry["server_end"] = str(error)
-            directory = work / name
-            entry["work_dir_left"] = (sorted(path.name for path in directory.iterdir())
-                                      if directory.exists() else [])
-            report["servers"][name] = entry
-        report["server_peak_working_set_bytes"] = max(
-            (entry.get("peak_working_set_bytes") or 0 for entry in report["servers"].values()),
-            default=None)
-        report["ended"] = time.strftime("%Y-%m-%dT%H:%M:%S")
-        report["harness_unchanged"] = facets_hashes() == harness
-        if not report["harness_unchanged"]:
-            report["passed"] = False
-            report["failure"] = "the harness was edited while the leg ran"
-        (out / "report.json").write_text(json.dumps(report, indent=1) + "\n")
+        finish(report, timings, servers, out, work, harness)
+    return 0 if report["passed"] else 1
+
+
+def placement(server, opened):
+    """Where a projection's occurrence table is, as its result stated it."""
+    return {"projection": opened["projection"], "on_disk": opened["table"]["on_disk"],
+            "bytes": opened["table"]["bytes"]}
+
+
+def one_server(args, report, timings, servers, start, source, oracle, time_oracle, out, work,
+               harness):
+    """Task 3.4: the three projected snapshots of the 3.1 legs in one server, the warm
+    legs over all three, the explicit re-scan of the first, which needs the committed
+    tables in memory moved to disk, and the warm legs again over the moved tables."""
+    report["one_server"] = True
+    try:
+        server = start("one", ["--source", f"fixture={args.fixture / 'fixture.zip'}",
+                               "--source", f"stamped={args.time_fixture / 'fixture.zip'}"])
+        started = time.perf_counter()
+        opened = server.ok("triager_open", {"v": 1, "source": source,
+                                            "projections": PROJECTIONS}, "open projected")
+        report["open_seconds"] = round(time.perf_counter() - started, 2)
+        check(opened["counts"]["occurrences"], oracle["counts"]["occurrences"], "occurrences")
+        check(opened["projection"]["occurrences"], oracle["counts"]["occurrences"],
+              "projected occurrences")
+        report["open_cost"] = opened["cost"]
+        report["projection"] = opened["projection"]
+        snapshot = opened["snapshot"]
+        stamped = server.ok("triager_open", {"v": 1, "source": {**source, "ref": "stamped"},
+                                             "projections": STAMPED}, "open stamped")
+        check(stamped["projection"]["occurrences"], time_oracle["counts"]["occurrences"],
+              "stamped projected occurrences")
+        report["stamped_projection"] = stamped["projection"]
+        days = server.ok("triager_open", {"v": 1, "source": {**source, "ref": "stamped",
+                                                             "entries": ["logs/*.log"]},
+                                          "projections": DAYS}, "open days")
+        report["days_projection"] = days["projection"]
+        handles = [snapshot, stamped["snapshot"], days["snapshot"]]
+        if len(set(handles)) != 3:
+            raise Failed(f"three opens gave the snapshots {handles}")
+        report["warm_before"] = warm(server, snapshot, oracle, timings, stamped["snapshot"],
+                                     days["snapshot"], time_oracle)
+        before = server.overview(snapshot)["activity"]
+        report["activity_before_rescan"] = before
+        report["rescan"] = rescan(server, snapshot, oracle, args.fixture, timings)
+        moved = report["rescan"]["cost"].get("moved_to_disk")
+        report["moved_to_disk"] = moved
+        after = server.overview(snapshot)["activity"]
+        report["activity_after_rescan"] = after
+        if not moved or moved["tables"] < 1:
+            raise Failed("the re-scan completed without moving a committed table: the leg "
+                         "does not exercise task 3.4")
+        check(after["tables_moved_to_disk"] - before["tables_moved_to_disk"], moved["tables"],
+              "tables moved, by the server's counter")
+        # Every read of the moved tables gives what it gave before, with no source read,
+        # scoring or model call (warm() checks the counters).
+        moved_timings = {}
+        report["warm_after"] = warm(server, snapshot, oracle, moved_timings, stamped["snapshot"],
+                                    days["snapshot"], time_oracle)
+        # Timed apart: every view of this round exists, and the tables are on disk.
+        report["timings_after_move"] = {kind: percentiles(values)
+                                        for kind, values in moved_timings.items()}
+        report["overviews"] = {handle: server.overview(handle).get("tables")
+                               for handle in handles}
+        final = server.overview(snapshot)
+        report["activity"] = final["activity"]
+        report["session"] = final["session"]
+        report["passed"] = True
+    except Failed as failure:
+        report["failure"] = str(failure)
+    finally:
+        finish(report, timings, servers, out, work, harness)
+    return 0 if report["passed"] else 1
+
+
+def finish(report, timings, servers, out, work, harness):
+    """Closes the servers and writes the report."""
+    report["timings"] = {kind: percentiles(values) for kind, values in timings.items()}
+    report["timings"]["all_warm"] = percentiles(
+        [value for kind, values in timings.items() for value in values])
+    report["warm_interactions"] = sum(len(values) for values in timings.values())
+    report["servers"] = {}
+    for name, server in servers:
+        entry = {"calls": len(server.calls),
+                 "line_bytes_returned": sum(call["line_bytes"] for call in server.calls),
+                 "call_log": [{key: call.get(key) for key in ("label", "ms", "ms_to_result",
+                                                              "line_bytes")}
+                              for call in server.calls]}
+        try:
+            entry["peak_working_set_bytes"] = server.close()
+        except Exception as error:  # noqa: BLE001 - the report says how the server ended
+            entry["server_end"] = str(error)
+        directory = work / name
+        entry["work_dir_left"] = (sorted(path.name for path in directory.iterdir())
+                                  if directory.exists() else [])
+        report["servers"][name] = entry
+    report["server_peak_working_set_bytes"] = max(
+        (entry.get("peak_working_set_bytes") or 0 for entry in report["servers"].values()),
+        default=None)
+    report["ended"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+    report["harness_unchanged"] = facets_hashes() == harness
+    if not report["harness_unchanged"]:
+        report["passed"] = False
+        report["failure"] = "the harness was edited while the leg ran"
+    (out / "report.json").write_text(json.dumps(report, indent=1) + "\n")
     print(json.dumps({key: report.get(key) for key in (
         "leg", "run", "passed", "failure", "open_seconds", "warm_interactions",
         "server_peak_working_set_bytes")}))
     print(json.dumps(report["timings"]))
-    return 0 if report["passed"] else 1
 
 
 def main() -> int:
@@ -432,6 +531,8 @@ def main() -> int:
                      help="what oracle.py time computed of it")
     run.add_argument("--out", required=True, type=Path)
     run.add_argument("--run", default="1")
+    run.add_argument("--one-server", action="store_true",
+                     help="task 3.4: the three projected snapshots and the re-scan in one server")
     args = parser.parse_args()
     return leg(args)
 

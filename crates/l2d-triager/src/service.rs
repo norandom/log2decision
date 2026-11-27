@@ -86,6 +86,7 @@ mod project;
 mod receipt;
 mod recommend;
 mod refine;
+mod relocate;
 mod schema;
 mod state;
 mod tables;
@@ -2213,7 +2214,7 @@ fn work(shared: &Shared, mut budget: MemoryBudget, scorers: &dyn ScorerSource) {
                     .unwrap_or_else(|held| held.into_inner());
             }
         };
-        let base = shared.held.load(Ordering::Relaxed);
+        let mut base = shared.held.load(Ordering::Relaxed);
         budget.hold(base);
         // One heavy operation at a time across processes: the host lease, waited for
         // or refused with its holder, as the host configured.
@@ -2248,37 +2249,70 @@ fn work(shared: &Shared, mut budget: MemoryBudget, scorers: &dyn ScorerSource) {
         shared.changed.notify_all();
         shared.activity.jobs_started.fetch_add(1, Ordering::Relaxed);
         let queue_ms = queued.elapsed().as_millis() as u64;
-        let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let mut worker = Worker {
-                shared,
-                budget: &mut budget,
-                scorers,
-                cancel: &cancel,
-                progress: &progress,
-                base,
-                dirs: &mut dirs,
-                queue_ms,
-            };
-            match &task {
-                Task::Open(task) => ops::open(&mut worker, task),
-                Task::Select(task) => ops::select(&mut worker, task),
-                Task::Compose(task) => ops::compose(&mut worker, task),
-                Task::Refine(task) => refine::run(&mut worker, task),
-                Task::Recommend(task) => recommend::run(&mut worker, task),
-                Task::Allocate(task) => allocate::allocate(&mut worker, task),
-                Task::Save(task) => receipt::save(&mut worker, task),
-                Task::Reopen(task) => receipt::reopen(&mut worker, task),
-                Task::Project(task) => project::run(&mut worker, task),
-                Task::Facets(task) => facets::run(&mut worker, task),
-                Task::Drill(task) => facets::drill(&mut worker, task),
-                Task::Evidence(task) => {
-                    inspect::evidence_with_excerpt(&mut worker, task).map(|result| ops::Done {
-                        result,
-                        commit: None,
-                    })
+        let mut moved: Option<relocate::Moved> = None;
+        let ran = loop {
+            let counted = relocate::Attempt::counted(shared);
+            let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let mut worker = Worker {
+                    shared,
+                    budget: &mut budget,
+                    scorers,
+                    cancel: &cancel,
+                    progress: &progress,
+                    base,
+                    dirs: &mut dirs,
+                    queue_ms,
+                    moved,
+                };
+                match &task {
+                    Task::Open(task) => ops::open(&mut worker, task),
+                    Task::Select(task) => ops::select(&mut worker, task),
+                    Task::Compose(task) => ops::compose(&mut worker, task),
+                    Task::Refine(task) => refine::run(&mut worker, task),
+                    Task::Recommend(task) => recommend::run(&mut worker, task),
+                    Task::Allocate(task) => allocate::allocate(&mut worker, task),
+                    Task::Save(task) => receipt::save(&mut worker, task),
+                    Task::Reopen(task) => receipt::reopen(&mut worker, task),
+                    Task::Project(task) => project::run(&mut worker, task),
+                    Task::Facets(task) => facets::run(&mut worker, task),
+                    Task::Drill(task) => facets::drill(&mut worker, task),
+                    Task::Evidence(task) => {
+                        inspect::evidence_with_excerpt(&mut worker, task).map(|result| ops::Done {
+                            result,
+                            commit: None,
+                        })
+                    }
                 }
+            }));
+            // A job refused for memory runs once more after the committed tables in
+            // memory were moved to disk (task 3.4): nothing of it was committed, and
+            // what it spent it spends after its last request to the budget.
+            let refused = match ran {
+                Ok(Err(fault)) if relocate::short_of_memory(&fault) => fault,
+                ran => break ran,
+            };
+            if let Some(moved) = moved {
+                break Ok(Err(relocate::refused_after(refused, moved)));
             }
-        }));
+            if let Some(job) = lock(&shared.jobs).get_mut(&id) {
+                job.phase = "moving committed tables from memory to disk";
+            }
+            match relocate::make_room(shared, &mut budget, &mut dirs) {
+                Ok(relocate::Room::Made(made)) => {
+                    moved = Some(relocate::Moved {
+                        refused: relocate::Attempt::since(shared, counted),
+                        ..made
+                    });
+                    base = shared.held.load(Ordering::Relaxed);
+                    budget.hold(base);
+                    if let Some(job) = lock(&shared.jobs).get_mut(&id) {
+                        job.phase = "running again after committed tables were moved to disk";
+                    }
+                }
+                Ok(relocate::Room::Nothing) => break Ok(Err(refused)),
+                Err(moving) => break Ok(Err(relocate::not_moved(refused, moving))),
+            }
+        };
         // A drill-down or a recommendation works with files of the host: its errors
         // are shown without the host's paths.
         let scrubbed = matches!(

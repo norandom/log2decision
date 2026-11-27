@@ -1,5 +1,24 @@
 # Handover: npu-log-decision
 
+## Triager task 3.4, 27 November
+
+Committed tables now move to disk when memory runs short.
+- **What happens.** When a job is refused for memory, the service moves every committed set, score and projection table still in memory to the work directory, then runs the job once more. Handle, revision, membership and order stay the same. Reads that were running during the move read what they read before.
+- **The 3.1 case passes.** Three projected snapshots in one 512 MB server now complete the re-scan: 8 tables (197 MB) moved, and the counted peak stayed under the limit. The warm legs afterwards show no source read, scoring or model call.
+- **What the job reports.** The retried job states `cost.moved_to_disk`: the tables and bytes moved, and every work counter its refused attempt used. A disk without room moves nothing and states both figures. The code is `crates/l2d-triager/src/service/relocate.rs` and `service/tables.rs`.
+- **Review.** Round 1 was rejected: the refused attempt reported only 3 of its 9 work counters. Round 2 was rejected too: a rule skipped the move by reading the shortfall from the refusal text, which fallback paths make unreliable. The skip was dropped, and round 3 was approved by a fresh reviewer.
+- **Records.** [Task 3.4 record](specs/triager/tasks.md) · evidence in `D:\BuildArtifacts\log2decision\triager-3.4\`
+
+Waiting for the owner:
+- Confirm the names `cost.moved_to_disk {tables, bytes, refused_attempt}`, `activity.tables_moved_to_disk` and `activity.bytes_moved_to_disk`.
+- A refused attempt's archive scan stays counted in the server's counters. The scale harness allows at most one such extra scan, and only when the job reports it.
+
+Owner decision of 27 November: every source and test file in the workspace is split to at most 400 lines, across all crates and the tracked `tools/` Python. It runs before task 3.5:
+- moves only, with no change of behaviour;
+- one crate at a time, triager first;
+- each crate reviewed on its own;
+- a workspace check then fails any file over 400 lines.
+
 ## Triager task 3.2, 27 November
 
 `l2d tui` now also runs over the triager service:

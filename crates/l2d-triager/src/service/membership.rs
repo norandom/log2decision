@@ -119,6 +119,11 @@ impl States {
         self.table.disk_bytes()
     }
 
+    /// The table, for a move to disk ([`Table::move_to_disk`]).
+    pub fn table(&self) -> &Table {
+        &self.table
+    }
+
     /// The code of `row`: one cell read, without a buffer.
     pub fn code(&self, row: u64) -> Result<u8, L2dError> {
         let mut byte = [0u8];

@@ -61,6 +61,11 @@ unsafe impl GlobalAlloc for Counting {
     }
 }
 
+/// What this thread has allocated and not freed.
+pub fn live() -> u64 {
+    CURRENT.with(Cell::get) as u64
+}
+
 /// The heap growth of `run` at its peak, on this thread.
 pub fn measure<T>(run: impl FnOnce() -> T) -> (T, u64) {
     let before = CURRENT.with(Cell::get);

@@ -202,7 +202,56 @@ Use the [shared end-to-end cases](../../../docs/qualification/triager-e2e.md) to
   - _Depends: 2.1_
   - _Requirements: 2.2, 4.4, 6.2_
 
-- [ ] 3.4 Move a committed set table to disk when memory runs short (added by the owner, 2026-11-26).
+- [x] 3.4 Move a committed set table to disk when memory runs short (added by the owner, 2026-11-26).
+  - Completed 2026-11-27 in `crates/l2d-triager/src/service/relocate.rs` (new), `service/tables.rs`, `service.rs`, `service/state.rs`, `service/ops.rs`, `service/membership.rs` and `service/project.rs`.
+    - **Trigger:** a job refused for memory has its tables moved, then runs exactly once more (the retry loop in `service.rs` `work`). A memory refusal is one with code `refused` whose text says "memory limit" and not "of disk space".
+    - **What moves:** every committed membership, score and occurrence-projection table of at least 64 KiB still in memory, superseded ones included, goes to the work directory.
+    - **Locking:** a table's storage sits behind a read/write lock. The disk file is written from the memory form while readers continue. The swap waits for reads in flight, and the memory form is freed after it. Handle, revision, membership and order are unchanged.
+    - **Accounting:** the move reserves its own 16 KiB before it allocates anything. The disk is asked for every table before any table moves. The server's held figure drops only after the memory is freed, and 2 KiB per moved table stays held for its disk form.
+    - **Refusals:**
+      - A disk without room moves nothing and states the memory and the disk figures.
+      - A job still short after the move is refused with what was moved for it; tables never move back.
+      - A move that fails part of the way removes the failed table's file, keeps it in memory, and states what had already moved.
+    - **Disclosure:** the retried job reports `cost.moved_to_disk {tables, bytes, refused_attempt}`. `refused_attempt` gives all nine work counters of the refused attempt by their overview names, from one list (`Activity::work`, `WORK_COUNTERS` in `state.rs`). The overview gains `activity.tables_moved_to_disk` and `activity.bytes_moved_to_disk`.
+    - **Harness:** the `facets.py` re-scan check allows +1 archive scan plus the attempt's `refused_attempt.archive_scans`, at most 1, in every leg; rows scored are checked as well.
+  - Tests:
+    - `tests/service_move.rs`, six tests:
+      - reads identical before and after a move under two batch sizes;
+      - reads in flight during a move;
+      - a move refused for disk;
+      - a job too large even after the move;
+      - a score selection refused after its scorer loaded, which states that load in `refused_attempt`;
+      - a host with tables on disk, which has nothing to move.
+    - `tests/service_move_memory.rs` (counting allocator; the job that moved 5 tables, 34,750,000 B, grew the heap by 11,423 B).
+    - Unit tests in `tables.rs` and `relocate.rs`.
+    - RED: with the flag off, 4 of 5 move tests were refused. Two wrong-charge mutations failed (an uncharged copy; a memory form kept after its share was released). The three-counter `refused_attempt` failed the scorer-load test, and the old classification took the deduplication-on-disk refusal for a memory refusal.
+    - `service_drill_memory` (89-byte margin) is unchanged.
+  - Independent review:
+    - Round 1 REJECTED: `refused_attempt` gave only 3 of the 9 work counters.
+    - Round 2 REJECTED: a new rule skipped the move when the stated shortfall exceeded the release, but fallback paths report their first refusal, so the shortfall is no lower bound. The controller dropped the skip; always moving is the accepted trade-off.
+    - Round 3 APPROVED by a fresh reviewer.
+  - Workspace (verification run after approval, `verify-workspace-test.txt`): 1,168 passed, 0 failed, 58 ignored. Clippy with warnings denied and fmt clean. The implementer's round-3 run had one failure, the recorded flaky `service_drill_round2::listed_selections_on_disk…`, which no move reaches.
+  - Scale evidence (release `l2d.exe` sha256 `95CD315C…925C`, `D:\BuildArtifacts\log2decision\triager-3.4\r3-scale\`):
+    - The 3.1 binary refuses the one-server leg ("the smallest batch needs 1,028,096 B, 1,015,069 B left", `scale\baseline-3.1-binary\`).
+    - The new binary passes it: 8 tables, 197,450,183 B moved. The refused attempt counted 1 scan and 384,638,617 B unpacked, every other counter 0. Re-scan 11.0 s; server archive scans 6 → 9 (refused attempt, re-scan, the other open). Counted peak 536,870,876 B within 512 MiB; working set 517.3 MB. The warm legs after the move leave every work counter unchanged; view p95 211 ms before the move, 208 ms after.
+    - The two-server streamed leg passes with no move (view p95 177 ms, counted peak 536,870,746 B).
+    - Single runs; timings are system-related. Evidence of rounds 1 and 2 is kept in `scale\` and `scale-r2\`.
+  - Recorded deviations:
+    - A refusal inside a read counts its archive scan and bytes unpacked in the server's counters, as 1.3's read-again does; the job states them in `refused_attempt`.
+    - Every recognised memory refusal moves all eligible tables, also for a job that cannot fit even then.
+    - Snapshot indexes are not moved. There is no move back and no cancel during a move.
+    - A disk refusal from a selection's spool fallback suppresses the move.
+    - Memory refusals are recognised by wording, since `L2dError::Refused` carries only a string (l2d-core).
+    - Not run: Linux, AIT, an independent MCP client.
+  - Open test gaps:
+    - No test of the partial-move-failure message (it needs a fault hook).
+    - No regression test of the fallback window, where only the disk spool fits after a move.
+    - The disk-classification unit test pins copied refusal strings rather than the producers' output.
+    - The test helper `short_after_moving` in `tests/support/moves.rs` keeps its round-2 name.
+    - `relocate::not_moved` gives code `refused` even for an I/O fault.
+    - `service_move` takes about 5 minutes in debug.
+  - Awaiting the owner's confirmation: the names `cost.moved_to_disk {tables, bytes, refused_attempt}`, `activity.tables_moved_to_disk`, `activity.bytes_moved_to_disk`.
+  - Owner decision 2026-11-27: every source and test file in the workspace is split to at most 400 lines (all crates and the tracked `tools/` Python), after this task and before 3.5. The split is moves only, with no change of behaviour, one crate at a time. A workspace check then fails any file over 400 lines.
   - Today a committed membership or score table stays in the placement it was first given (recorded in 1.3). Near the minimum limit a later read can therefore be refused with figures, although `--tables-on-disk` completes. In the 3.1 scale legs, three projected snapshots in one 512 MB server refused a re-scan for this reason.
   - Implement re-placement of a committed table or occurrence projection from memory to disk under admission. The handle, revision, membership and order must stay unchanged, and readers in flight must keep a consistent view. Charge the copy before allocating, and release the memory share only after the disk form is published.
   - Test that results are identical before and after a move across batch sizes, and test a move during a read and a move refused for disk. Repeat the 3.1 three-snapshot case in one 512 MB server so that it completes. Re-run the warm legs to show no source read, scoring or model call.
@@ -226,3 +275,4 @@ Use the [shared end-to-end cases](../../../docs/qualification/triager-e2e.md) to
 - 2.2: Allocation is `service/allocate.rs` (`parse_budget`, `allocate`, `Filler`, `Allocation::explain`, `final_result`); receipts are `service/receipt.rs` (`publish`, `save`, `reopen`, `recipe`, `recipe_of`, `lineage`). A receipt's handle is its file name and covers every byte before the trailer; anything added to a receipt must feed both the handle and, unless it is lineage, `content_sha256`, and must be charged before it is read on reopen. Reopened sets carry `Producer::Retained` (with `judged: Option<Arc<Judged>>` for issued batches) and count it in `held_bytes`. `Task::Allocate`, save and reopen are in the scrubbed set in `service.rs` `work`. Membership parsing borrows fields from the line and allocates nothing per line. The scale harness gained `tools/triager-scale/ait.py` and allocation/reopen legs in `oracle.py` and `run.py`; `oracle.py` computes allocation independently and must stay so.
 - 3.2: The workbench over the service is `bench.rs` (`Workbench`, `Start`, the `Op` queue and job polling) and `bench/draw.rs`; it must only read returned results while drawing. New service behaviour belongs in the service and reaches the terminal as tool calls. `mcp::run_requests_bound` returns a recipe's bindings in order, and `mcp::settle` waits for a running job. `tools/triager-e2e/service.py` is the PTY driver, locally or over SSH (`--ssh-config`); the SSH host is `tools/triager-e2e/ssh/` (`docker compose`, with `TRIAGER_SSH_CLIENT` and `TRIAGER_SSH_DATA` set). Linux builds and runs in it; `l2d-core` reads free disk space there through `statvfs`.
 - 3.1: Projections are `service/project.rs` (`Spec::parse`/`merged`, `build`, `Reader`, `resolve`, `missing`) and views `service/facets.rs` (`summary_for`, `values`, `histogram`/`alternative`, `drill`, `listing`). `ZipBatches::observe` in `l2d-core` is the hook that sees occurrences before deduplication; `Scope::row_of_text` ties them to originals. Anything read from a record's text is the same for every repeat of that text, so a per-occurrence field or time must come from the occurrence (entry path), not the text. The 2.1 drill-memory test (`service_drill_memory`) has an 89-byte margin at 16 MiB because the job-table copy of the open result is not counted as `unowned`; fix that accounting before adding anything to the open result.
+- 3.4: Moving tables is `service/relocate.rs` (`short_of_memory`, `make_room`, `Attempt`) with `Table::move_to_disk` behind a read/write lock in `service/tables.rs`; `Activity::work`/`WORK_COUNTERS` in `state.rs` is the one list of work counters for the overview and for `refused_attempt`. A refusal's stated shortfall is no lower bound of what a retry needs (fallback paths such as the selection spool report their first refusal), so never skip or size a move from refusal text; disk refusals are told apart by "of disk space". A lazily compiled regex in a service path is memory outside the budget (caught by `service_drill_memory`).

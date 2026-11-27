@@ -539,6 +539,7 @@ pub(crate) struct Projection {
     pub records: u64,
     pub width: usize,
     pub result: String,
+    /// What it held when it was committed; as [`super::state::Set::held`].
     pub held: u64,
 }
 
