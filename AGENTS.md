@@ -8,3 +8,8 @@
 - After each task, inspect cache growth. Prefer `cargo clean --profile dev --target-dir <verified-project-target>` when cleanup is needed and no project job uses it. Resolve and verify the absolute path first. Preserve release qualification binaries until their evidence is recorded and no pending review needs them.
 - Never delete source, logs/evidence, session history, datasets, models or active build output as cache cleanup. Do not monitor or interfere with unrelated projects/processes.
 - Run affected tests while iterating; run the required broader checks at the review gate. Reuse validated binaries for review/smoke when their provenance matches the current source. Do not rebuild just to repeat unchanged evidence.
+
+# File size
+
+- Keep every source and test file at 400 lines or fewer: the Rust files under `crates/` and the Python files under `tools/`. Split by responsibility into submodules. An integration test file that grows past the limit becomes `tests/<name>/main.rs` with modules, so it stays one test binary.
+- `crates/l2d-core/tests/file_lines.rs` enforces this. Files that were longer when the limit was set (27 November 2026) are listed in `crates/l2d-core/tests/file_lines_allow.txt` with their length then. A listed file may shrink but not grow, and its line is removed once it is split. Never add a line to that list.
