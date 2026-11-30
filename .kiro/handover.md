@@ -1,26 +1,54 @@
 # Handover: npu-log-decision
 
-## 400-line split, in progress (stopped 27 November, evening)
+## 400-line split, in progress (handover 30 November)
 
-This work is on branch `split-400`. It has not been merged into `main` or pushed. `main` is at ea051de (task 3.4 merged), also not pushed.
-- **Guard (39203a0).** `crates/l2d-core/tests/file_lines.rs` fails on any `.rs` file under `crates/` or `.py` file under `tools/` that is longer than 400 lines. `file_lines_allow.txt` lists the 157 files that were longer when the limit was set, with their length at that time. A listed file may shrink but not grow. Its line comes out when it is split, and lines are never added. AGENTS.md has the rule under "File size".
+**How we work from now on (owner, 30 November):**
+- `main` is the single source of truth. There are no feature branches and no worktrees: work is committed on `main`.
+- A branch that is still needed for some reason is merged into `main` and then deleted.
+- Releases are tagged once enough work is finished. The first tag comes after the triager final validation returns GO; ask the owner for the version name then.
+- The old branches `triager-3.4` and `split-400` were merged into `main` and deleted.
+
+**State.** `main` holds task 3.4 (ea051de), the guard and the split units T1–T3.
+- **Guard (39203a0).** `crates/l2d-core/tests/file_lines.rs` fails on any `.rs` file under `crates/` or `.py` file under `tools/` that is longer than 400 lines.
+  - `file_lines_allow.txt` lists the files that were longer when the limit was set, with their length then (157 at the start).
+  - A listed file may shrink but not grow. Its line is removed once it is split, and no line is ever added.
+  - The rule is in AGENTS.md under "File size".
 - **Done.** Each unit was split by an implementer, approved by a fresh reviewer, and committed:
   - T1 (4d50ec3): `service.rs`, `state`, `tables`, `membership`, `schema`.
   - T2 (cbbc0ae): `ops`, `refine`.
   - T3 (47c650a): `receipt`, `allocate`.
-- **Method.** Code only moves. Paths are kept by re-exports, and visibility is widened only as far as `pub(super)`. The test inventory is the same before and after. Item, order and attribute checks run against HEAD. A function too long for one file is cut into helpers, with a proof that re-inlining them gives the original line for line. Scripts and logs are under `D:\BuildArtifacts\log2decision\split-400\T1..T4\`.
-- **T4 was stopped before review.** Its changes to `project.rs`, `facets.rs` and `inspect.rs` are uncommitted in the working tree. Build, clippy and fmt passed, and its logs are in `split-400\T4\`. The `l2d-triager`/`l2d-cli` test run may not have finished. Next session: check `T4\tests.txt` and the before/after lists, finish the verification, then send T4 to a fresh reviewer.
-- **Remaining units:**
-  - T5: `recommend`, `scope`, `scope/index`, `scope/join`.
-  - T6: `flow`, `flow/query/*`.
-  - T7: `bench`, `bench/draw`, `ui`, `ui/draw`, `mcp`, `input`.
-  - T8: the triager tests.
-  - Then, one at a time: `l2d-core`, `l2d-store`, `l2d-decide`, `l2d-baseline`, `l2d-encoder`, `l2d-eval`, `l2d-cli` and `tools/*.py`.
-  - Merge into `main` once the triager crate is done. Task 3.5 follows the split.
-- **Follow-ups recorded by the reviewers:**
-  - T3: `save` and `reopen` were cut into phases that take 24–27 positional parameters. Restructure them around named phase types (`ReceiptReader`, `ReopenHeader`, `RetainedRows`, `SaveCounts`, `SaveBlocks`). Acceptance: no helper in `service/receipt/` with more than 7 parameters, no `too_many_arguments` allow added, identical receipt bytes for the `service_receipts` and `mcp_receipts` fixtures, unchanged `service_receipt_memory` peaks.
-  - T2: make `LISTED_FIXED_BYTES` private in `ops/listed.rs`, and add one-line docs to `ready_producer`, `derive_from` and `Ready`.
-  - T1: `state.rs` and `membership.rs` import sibling modules privately, so that moved `super::x::` paths resolve. These could become `crate::service::` paths.
+- **Method.**
+  - Code only moves. Paths are kept by re-exports, and visibility is widened at most to `pub(super)`.
+  - The test inventory is the same before and after.
+  - Item, order and attribute checks are run against HEAD.
+  - A function too long for one file is cut into helpers, with a proof that re-inlining gives the original line for line. Extracting inner blocks is preferred; a tail-call phase split is a last resort, with at most 7 parameters.
+  - Scripts and logs are in `D:\BuildArtifacts\log2decision\split-400\T1..T4\`.
+- **T4 is uncommitted in the working tree of `main` and has not been reviewed.**
+  - It splits `service/project.rs`, `facets.rs` and `inspect.rs` into child directories and removes those three lines from the allow list.
+  - Build, clippy and fmt passed (logs in `split-400\T4\`). The implementer was stopped while the `l2d-triager`/`l2d-cli` test run was going, so that run and the before/after inventory may be incomplete.
+  - Next session: check `T4\tests.txt` and `before-list.txt`, rerun the tests and `-- --list` if they are incomplete, run the item checks, send T4 to a fresh reviewer, then commit.
+
+**Order agreed with the owner on 30 November:**
+1. Finish the triager split:
+   - T4 (review);
+   - T5: `recommend`, `scope`, `scope/index`, `scope/join`;
+   - T6: `flow`, `flow/query/*`;
+   - T7: `bench`, `bench/draw`, `ui`, `ui/draw`, `mcp`, `input`;
+   - T8: the triager tests.
+2. The T3 follow-up, reviewed as a refactor that preserves behaviour (not as a move):
+   - Restructure `save` and `reopen` in `service/receipt/` around named phase types (`ReceiptReader`, `ReopenHeader`, `RetainedRows`, `SaveCounts`, `SaveBlocks`). Today they take 24–27 positional parameters.
+   - Acceptance: no helper with more than 7 parameters; no `too_many_arguments` allow added; identical receipt bytes for the `service_receipts` and `mcp_receipts` fixtures; unchanged `service_receipt_memory` peaks.
+3. Task 3.5, then `/kiro-validate-impl triager`, then the first release tag.
+4. The other crates, one at a time: `l2d-core`, `l2d-store`, `l2d-decide`, `l2d-baseline`, `l2d-encoder`, `l2d-eval`, `l2d-cli`, then `tools/*.py`.
+
+**Smaller follow-ups from reviews:**
+- T2: make `LISTED_FIXED_BYTES` private in `ops/listed.rs`; add one-line docs to `ready_producer`, `derive_from` and `Ready`.
+- T1: `state.rs` and `membership.rs` import sibling modules privately so that moved `super::x::` paths resolve. These could become `crate::service::` paths.
+
+**Owner decisions of 30 November on task 3.4** (recorded in its tasks.md record and in interface.md):
+- The names `cost.moved_to_disk {tables, bytes, refused_attempt}`, `activity.tables_moved_to_disk` and `activity.bytes_moved_to_disk` are confirmed as built.
+- A refused attempt stays counted in the server's counters and is disclosed by the job. The scale harness allows at most one such extra scan.
+- Push `main` (done with this handover).
 
 ## Triager task 3.4, 27 November
 
