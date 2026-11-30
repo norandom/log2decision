@@ -116,9 +116,6 @@ crates/l2d-triager/src/mcp.rs 640
 crates/l2d-triager/src/scope.rs 1116
 crates/l2d-triager/src/scope/index.rs 897
 crates/l2d-triager/src/scope/join.rs 452
-crates/l2d-triager/src/service/facets.rs 1225
-crates/l2d-triager/src/service/inspect.rs 1221
-crates/l2d-triager/src/service/project.rs 1808
 crates/l2d-triager/src/service/recommend.rs 1608
 crates/l2d-triager/src/ui.rs 838
 crates/l2d-triager/src/ui/draw.rs 654
