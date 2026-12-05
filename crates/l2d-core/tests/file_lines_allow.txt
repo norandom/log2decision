@@ -105,12 +105,6 @@ crates/l2d-store/tests/store_csic.rs 2652
 crates/l2d-store/tests/store.rs 2386
 crates/l2d-triager/src/bench.rs 2049
 crates/l2d-triager/src/bench/draw.rs 807
-crates/l2d-triager/src/flow.rs 1550
-crates/l2d-triager/src/flow/query.rs 1099
-crates/l2d-triager/src/flow/query/eval.rs 873
-crates/l2d-triager/src/flow/query/field.rs 614
-crates/l2d-triager/src/flow/query/search.rs 439
-crates/l2d-triager/src/flow/query/tests.rs 593
 crates/l2d-triager/src/input.rs 416
 crates/l2d-triager/src/mcp.rs 640
 crates/l2d-triager/src/ui.rs 838
