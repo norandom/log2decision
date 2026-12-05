@@ -1,6 +1,6 @@
 # Handover: npu-log-decision
 
-## 400-line split, in progress (handover 30 November)
+## 400-line split, in progress (handover 5 December)
 
 **How we work from now on (owner, 30 November):**
 - `main` is the single source of truth. There are no feature branches and no worktrees: work is committed on `main`.
@@ -8,7 +8,13 @@
 - Releases are tagged once enough work is finished. The first tag comes after the triager final validation returns GO; ask the owner for the version name then.
 - The old branches `triager-3.4` and `split-400` were merged into `main` and deleted.
 
-**State.** `main` holds task 3.4 (ea051de), the guard and the split units T1–T3.
+**Owner decisions of 5 December:**
+- **Models.** Implementation subagents run on Sonnet, Opus high or Opus xhigh, chosen by the task's complexity. Reviews run on Opus high. Spec work, design work and conceptual assessments run on Fable.
+- **Rust skills.** Rust is written, reviewed and ported with the beautiful-rust plugin skills. The rule is in AGENTS.md under "Rust code". A unit that only moves code records the skills' style findings as follow-ups.
+
+**Owner decision of 30 November on tests.** Test functions that do not fit in 400 lines move into real child modules, never `include!`. Every test keeps its name, and its path may gain one module segment. An integration test becomes `tests/<name>/main.rs` with modules, so it stays one test binary.
+
+**State.** The triager split is finished: `main` holds task 3.4 (ea051de), the guard and the split units T1–T8b, and no `l2d-triager` file is left on the allow list. Nothing after 75ea526 is pushed.
 - **Guard (39203a0).** `crates/l2d-core/tests/file_lines.rs` fails on any `.rs` file under `crates/` or `.py` file under `tools/` that is longer than 400 lines.
   - `file_lines_allow.txt` lists the files that were longer when the limit was set, with their length then (157 at the start).
   - A listed file may shrink but not grow. Its line is removed once it is split, and no line is ever added.
@@ -17,31 +23,34 @@
   - T1 (4d50ec3): `service.rs`, `state`, `tables`, `membership`, `schema`.
   - T2 (cbbc0ae): `ops`, `refine`.
   - T3 (47c650a): `receipt`, `allocate`.
+  - T4 (f6db794): `service/project`, `facets`, `inspect`.
+  - T5 (28835b9): `service/recommend`, `scope`, `scope/index`, `scope/join`.
+  - T6 (d04a7d0): `flow`, `flow/query` and its `eval`, `field`, `search` and tests. 15 tests gained a module segment.
+  - T7 (d1f14b5): `bench`, `bench/draw`, `ui`, `ui/draw`, `mcp`, `input`.
+  - T8a (344225e): the tests `bench`, `scope`, `scope_memory`, `service`, `service_reduce`, `service_tables` and `support/mod.rs`. 46 tests gained a module segment.
+  - T8b (c5a8783): the tests `service_drill`, `service_drill_round2`, `service_drill_memory`, `service_memory`, `service_projection`, `service_receipts`, `service_receipt_memory`. 41 tests gained a module segment. The helper `run` of the two memory tests moved to a child module as `pub(super)`.
+- **Tests after T8b.** 316 passed, 0 failed, 3 ignored; 319 tests in 30 binaries, as before the split. One full run failed on the known flaky `service_drill_round2` test `listed_selections_on_disk_hold_the_members_they_hold_in_memory`; its code is unchanged and the reruns passed.
 - **Method.**
   - Code only moves. Paths are kept by re-exports, and visibility is widened at most to `pub(super)`.
   - The test inventory is the same before and after.
   - Item, order and attribute checks are run against HEAD.
   - A function too long for one file is cut into helpers, with a proof that re-inlining gives the original line for line. Extracting inner blocks is preferred; a tail-call phase split is a last resort, with at most 7 parameters.
-  - Scripts and logs are in `D:\BuildArtifacts\log2decision\split-400\T1..T4\`.
-- **T4 is uncommitted in the working tree of `main` and has not been reviewed.**
-  - It splits `service/project.rs`, `facets.rs` and `inspect.rs` into child directories and removes those three lines from the allow list.
-  - Build, clippy and fmt passed (logs in `split-400\T4\`). The implementer was stopped while the `l2d-triager`/`l2d-cli` test run was going, so that run and the before/after inventory may be incomplete.
-  - Next session: check `T4\tests.txt` and `before-list.txt`, rerun the tests and `-- --list` if they are incomplete, run the item checks, send T4 to a fresh reviewer, then commit.
+  - An `impl` block too long for one file is split into several blocks; every method moves whole and in order.
+  - A child that needs the reach an item had one level up names that module with `pub(in crate::...)`, never a wider one.
+  - Scripts and logs are in `D:\BuildArtifacts\log2decision\split-400\T1..T8b\`; each unit's reviewer evidence is in its `review\` folder.
+- **Build output.** The owner had the Cargo build output cleaned on the evening of 5 December, so the next build of this project starts from an empty target.
 
 **Order agreed with the owner on 30 November:**
-1. Finish the triager split:
-   - T4 (review);
-   - T5: `recommend`, `scope`, `scope/index`, `scope/join`;
-   - T6: `flow`, `flow/query/*`;
-   - T7: `bench`, `bench/draw`, `ui`, `ui/draw`, `mcp`, `input`;
-   - T8: the triager tests.
-2. The T3 follow-up, reviewed as a refactor that preserves behaviour (not as a move):
+1. Finish the triager split: done on 5 December.
+2. Next: the T3 follow-up, reviewed as a refactor that preserves behaviour (not as a move):
    - Restructure `save` and `reopen` in `service/receipt/` around named phase types (`ReceiptReader`, `ReopenHeader`, `RetainedRows`, `SaveCounts`, `SaveBlocks`). Today they take 24–27 positional parameters.
    - Acceptance: no helper with more than 7 parameters; no `too_many_arguments` allow added; identical receipt bytes for the `service_receipts` and `mcp_receipts` fixtures; unchanged `service_receipt_memory` peaks.
 3. Task 3.5, then `/kiro-validate-impl triager`, then the first release tag.
 4. The other crates, one at a time: `l2d-core`, `l2d-store`, `l2d-decide`, `l2d-baseline`, `l2d-encoder`, `l2d-eval`, `l2d-cli`, then `tools/*.py`.
 
-**Smaller follow-ups from reviews:**
+**Smaller follow-ups from reviews** (the full list, with the style findings of T5–T8, is in `D:\BuildArtifacts\log2decision\split-400\followups.md`):
+- `.kiro/specs/triager/tasks.md` lines 96 and 265 still say `tests/bench.rs`; the task 3.5 plan at line 265 should say `tests/bench/`.
+- T5: the private-docs links to `MAX_BATCH_SUBMISSIONS` (`service/recommend.rs`) and `MAX_ROWS` (`service/inspect.rs`) need full paths.
 - T2: make `LISTED_FIXED_BYTES` private in `ops/listed.rs`; add one-line docs to `ready_producer`, `derive_from` and `Ready`.
 - T1: `state.rs` and `membership.rs` import sibling modules privately so that moved `super::x::` paths resolve. These could become `crate::service::` paths.
 
