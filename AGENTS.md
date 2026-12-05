@@ -13,3 +13,8 @@
 
 - Keep every source and test file at 400 lines or fewer: the Rust files under `crates/` and the Python files under `tools/`. Split by responsibility into submodules. An integration test file that grows past the limit becomes `tests/<name>/main.rs` with modules, so it stays one test binary.
 - `crates/l2d-core/tests/file_lines.rs` enforces this. Files that were longer when the limit was set (27 November 2026) are listed in `crates/l2d-core/tests/file_lines_allow.txt` with their length then. A listed file may shrink but not grow, and its line is removed once it is split. Never add a line to that list.
+
+# Rust code
+
+- Use the beautiful-rust plugin skills for Rust in this project: `beautiful-rust:rust-best-practices` when writing or refactoring, `beautiful-rust:rust-review` when reviewing, and `beautiful-rust:rust-port` when porting code into Rust. Load the fitting skill before the work, and name it in the brief of every subagent that touches Rust.
+- A unit that only moves code (the 400-line split) keeps the moved code identical. Record style findings from the skills as follow-ups; do not apply them in the move commit.
