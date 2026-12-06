@@ -115,6 +115,13 @@ pub(super) enum Mode {
     Help(u16),
 }
 
+impl Mode {
+    /// Whether the mode is an input the analyst types into: a search or a budget.
+    pub(super) fn is_input(&self) -> bool {
+        matches!(self, Self::Search | Self::Allocate(_))
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Focus {
     Results,

@@ -57,24 +57,6 @@ fn a_cancelled_or_dropped_pane_loads_again() {
     assert!(screen.contains("host"), "{screen}");
 }
 
-/// Starts a slow job of another client on the public snapshot, so jobs of the
-/// workbench wait behind it.
-fn hold_the_worker(bench: &Workbench, source: Value) -> Value {
-    let other = call(
-        bench.service(),
-        "triager_open",
-        json!({"v": 1, "source": source}),
-    );
-    let slow = bench.service().call(
-        "triager_select",
-        &json!({"v": 1, "scope": other["snapshot"], "producer": {"kind": "score",
-               "model": "sum", "top_k": 5, "ties": "record_id_ascending"}}),
-    );
-    let slow: Value = serde_json::from_str(&slow.json).unwrap();
-    assert_eq!(slow["status"], "running", "{slow}");
-    slow
-}
-
 #[test]
 fn a_view_that_ends_after_the_analyst_moved_on_does_not_take_over() {
     let options = HostOptions {

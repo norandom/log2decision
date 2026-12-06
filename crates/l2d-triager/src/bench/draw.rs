@@ -165,7 +165,7 @@ pub(super) fn screen(frame: &mut Frame, bench: &mut Workbench) {
                     Line::from(format!("Slots: general unfamiliar audit [seed]: {input}▏")),
                     Line::from(Span::styled(c, style(MUTED))),
                     Line::from(Span::styled(
-                        "Enter allocates once · Esc cancels",
+                        "Enter allocates once · Esc leaves",
                         style(MUTED),
                     )),
                 ])
@@ -202,7 +202,8 @@ w            refresh the work counters (archive scans, rows scored, encoded, Gen
 r            load again what was cancelled or refused in this view
 [ ]          narrow or widen the fields pane; - + shrink or grow the search pane
 Mouse        drag a pane edge, click a row, scroll the results
-Esc          cancels a running job first; nothing it did is committed
+Esc          leaves a search or budget input; otherwise cancels a running job
+             first (nothing it did is committed), then closes or goes back
 q            quit (the terminal is restored)
 
 Counts are distinct originals and occurrences; a share names its parent.

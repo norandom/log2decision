@@ -2,6 +2,7 @@
 //! histograms and reductions, and the frame of one view.
 
 use super::start::Kind;
+use super::values::Values;
 
 /// What a pane shows before, while and after its call.
 #[derive(Debug, Clone)]
@@ -101,6 +102,9 @@ pub(super) struct Frame {
     pub(super) regions: Load<(Vec<RegionRow>, Vec<RegionRow>)>,
     pub(super) fields: Load<Vec<FieldRow>>,
     pub(super) histogram: Load<Histogram>,
+    /// A values page that ended after the analyst moved on: at most one a view, replaced
+    /// by the next, and moved into the menu when Enter on its field shows it.
+    pub(super) values: Option<Values>,
     pub(super) draft: String,
     pub(super) syntax: usize,
 }
@@ -120,6 +124,7 @@ impl Frame {
             regions: Load::Idle,
             fields: Load::Idle,
             histogram: Load::Idle,
+            values: None,
             draft: String::new(),
             syntax: 0,
         }

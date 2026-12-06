@@ -38,13 +38,18 @@ pub(super) fn status(frame: &mut Frame, bench: &Workbench, area: Rect) {
     let first = match &bench.pending {
         Some(pending) => Line::from(Span::styled(
             format!(
-                "Running {} · {:.1} s · {} · Esc cancels",
+                "Running {} · {:.1} s · {} · {}",
                 pending.op.label(),
                 pending.started.elapsed().as_secs_f64(),
                 if pending.cancel {
                     "cancel requested"
                 } else {
                     "job"
+                },
+                if bench.mode.is_input() {
+                    "Esc leaves the input, a second Esc cancels"
+                } else {
+                    "Esc cancels"
                 }
             ),
             style(WARN),

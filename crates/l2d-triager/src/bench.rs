@@ -10,8 +10,9 @@
 //! What is drawn comes from results already returned: a resize, a divider move or a
 //! redraw makes no call, so the service's work counters (`activity`) stay where they
 //! were. A call that starts a job returns at once; the workbench polls the job and
-//! cancels it on Esc. Every call, frame and resize can be written to a trace (JSON
-//! lines) that keeps layout and drawing time apart from the time of the calls.
+//! cancels it on Esc (an open search or budget input is left first). Every call, frame
+//! and resize can be written to a trace (JSON lines) that keeps layout and drawing time
+//! apart from the time of the calls.
 
 mod apply;
 mod browse;
@@ -22,6 +23,7 @@ mod keys;
 mod op;
 mod open;
 mod start;
+mod values;
 
 use std::collections::VecDeque;
 use std::io::{self, IsTerminal};

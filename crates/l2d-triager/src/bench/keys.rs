@@ -173,7 +173,10 @@ impl Workbench {
 
     fn key(&mut self, key: KeyEvent) -> Result<bool, String> {
         let code = key.code;
-        if code == KeyCode::Esc && self.cancel() {
+        // Esc in an input (a search, a budget) leaves it and the running job goes on;
+        // nothing typed is run. Elsewhere Esc cancels the running job first, then closes
+        // what is open, and in browse mode goes back.
+        if code == KeyCode::Esc && !self.mode.is_input() && self.cancel() {
             return Ok(false);
         }
         if !matches!(self.mode, Mode::Browse) && code == KeyCode::Esc {

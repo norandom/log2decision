@@ -47,8 +47,9 @@
    - Evidence: seven receipts byte identical, 25 reopen, inspect and save results identical, 1096 malformed receipts refused identically, admitted peaks of `service_receipt_memory` unchanged. The first server's heap peak in that test varies by about 1 MiB with host load, at the old code too.
    - Scripts and logs: `D:\BuildArtifacts\log2decision\receipt-phases\` (`design.md` first; `receipt_bytes.py` needs the absolute scratch path, because the path is in every header).
 3. The review follow-ups: done on 6 December (980a4c3), style, docs and visibility only. Evidence in `D:\BuildArtifacts\log2decision\followups\`.
-4. Next: task 3.5, then `/kiro-validate-impl triager`, then the first release tag.
-5. The other crates, one at a time: `l2d-core`, `l2d-store`, `l2d-decide`, `l2d-baseline`, `l2d-encoder`, `l2d-eval`, `l2d-cli`, then `tools/*.py`.
+4. Task 3.5: done on 6 December, reviewed and ticked. Esc in a search or budget input leaves the input first and a second Esc cancels the job (this replaces "Esc cancels a running job" in the 3.2 record below for those two inputs). A values page that ends after the analyst moved on is kept for its view, one per view, and Enter on the field shows it without a call. Evidence dated 6 December in `D:\BuildArtifacts\log2decision\task-3.5\` (older files there belong to an unrelated earlier task). The PTY and SSH driver was not rerun; its Esc cases do not touch the changed path. Tests: 322 (319 passed, 3 ignored).
+5. Next: `/kiro-validate-impl triager`, then the first release tag.
+6. The other crates, one at a time: `l2d-core`, `l2d-store`, `l2d-decide`, `l2d-baseline`, `l2d-encoder`, `l2d-eval`, `l2d-cli`, then `tools/*.py`.
 
 **Defects found by the receipt review, both older than the refactor and not fixed** (owner decision pending: fix before the first tag?):
 - A receipt whose header is valid JSON but not an object panics the worker at `service/receipt/reader.rs` (`header["lineage"].take()`). The job ends as interrupted and the server survives.

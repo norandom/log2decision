@@ -5,8 +5,9 @@ use serde_json::{Value, json};
 
 use super::draw;
 use super::frame::{Bucket, FieldRow, Frame, Histogram, Load, Page, Reduction, RegionRow, Row};
-use super::op::{Action, Item, Mode, Op};
+use super::op::{Mode, Op};
 use super::start::Kind;
+use super::values::Values;
 use super::{MAX_FRAMES, REGION_SETS, Workbench, pair, utc_seconds};
 
 impl Workbench {
@@ -136,64 +137,10 @@ impl Workbench {
                     other => Load::Unavailable(format!("histogram: {}", other.unwrap_or("?"))),
                 };
             }
+            // A menu opens only where the analyst asked for it; otherwise the page is
+            // kept for its view.
             Op::Values { frame, field } => {
-                let mut items: Vec<Item> = result["field"]["values"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|value| {
-                        let text = value["value"].as_str()?.to_string();
-                        let (originals, occurrences) = pair(value);
-                        Some(Item {
-                            label: format!(
-                                "{:<24} {occurrences:>9} occ. {originals:>8} orig.",
-                                draw::excerpt(&text, 24)
-                            ),
-                            action: Action::Op(self.refine(
-                                frame,
-                                format!("{field} = {text}"),
-                                json!({"kind": "field", "field": field, "value": text}),
-                            )),
-                        })
-                    })
-                    .collect();
-                let (originals, occurrences) = pair(&result["field"]["missing"]);
-                if originals > 0 {
-                    items.push(Item {
-                        label: format!(
-                            "{:<24} {occurrences:>9} occ. {originals:>8} orig.",
-                            "(missing)"
-                        ),
-                        action: Action::Op(self.refine(
-                            frame,
-                            format!("{field} missing"),
-                            json!({"kind": "field", "field": field, "missing": true}),
-                        )),
-                    });
-                }
-                let total = result["page"]["values_total"].as_u64().unwrap_or(0);
-                let ranking = if result["field"]["ranking_exact"] == false {
-                    ", ranked among retained values"
-                } else {
-                    ""
-                };
-                // A menu opens only where the analyst asked for it.
-                if !self.waiting_on(frame) {
-                    self.notice = format!(
-                        "The values of {} are ready; Enter on the field opens them.",
-                        draw::safe(&field)
-                    );
-                    return;
-                }
-                self.mode = Mode::Menu {
-                    title: format!(
-                        "{} · {} of {total} values by occurrences{ranking}",
-                        draw::safe(&field),
-                        items.len()
-                    ),
-                    items,
-                    selected: 0,
-                };
+                self.values_ready(frame, Values::from_result(field, result));
             }
             Op::Evidence {
                 record, excerpt, ..
@@ -345,7 +292,7 @@ impl Workbench {
 
     /// Whether the analyst is still where a result of `from` was asked for: on that
     /// view, browsing (not typing a search, a budget or reading evidence or a menu).
-    fn waiting_on(&self, from: usize) -> bool {
+    pub(super) fn waiting_on(&self, from: usize) -> bool {
         self.active == from && matches!(self.mode, Mode::Browse)
     }
 

@@ -1,7 +1,9 @@
 //! Triager task 3.2, requirements 4.1, 5.1, 5.3, 5.4 and 6.3: the terminal workbench
 //! over the service. Driven by keys in-process, it makes the tool calls an MCP client
 //! makes and gets the same counts, ordered IDs and receipts; drawing at any size
-//! makes no call; a running job is cancelled with Esc and commits nothing.
+//! makes no call; a running job is cancelled with Esc and commits nothing. Task 3.5:
+//! Esc leaves an input before it cancels a job, and a values page that ends after the
+//! analyst moved on is kept for its view and shown without another call.
 
 #[path = "../support/mod.rs"]
 mod support;
@@ -16,7 +18,9 @@ use serde_json::{Value, json};
 use support::{HostOptions, Orig, auth_entries, membership_line, oracle, start, write_archive};
 
 mod drill;
+mod esc;
 mod jobs;
+mod values;
 mod walk;
 
 fn c_file(universe: &[Orig]) -> String {
@@ -55,6 +59,35 @@ fn call(service: &Service, tool: &str, args: Value) -> Value {
     let value: Value = serde_json::from_str(&reply.json).unwrap();
     assert!(!reply.is_error, "{tool} {args}: {value}");
     value
+}
+
+/// Starts a slow job of another client on the snapshot of `source`, so jobs of the
+/// workbench wait behind it. Each call needs a source not scored before in the session,
+/// or the score is reused and nothing waits.
+fn hold_the_worker(bench: &Workbench, source: Value) -> Value {
+    let other = call(
+        bench.service(),
+        "triager_open",
+        json!({"v": 1, "source": source}),
+    );
+    let slow = bench.service().call(
+        "triager_select",
+        &json!({"v": 1, "scope": other["snapshot"], "producer": {"kind": "score",
+               "model": "sum", "top_k": 5, "ties": "record_id_ascending"}}),
+    );
+    let slow: Value = serde_json::from_str(&slow.json).unwrap();
+    assert_eq!(slow["status"], "running", "{slow}");
+    slow
+}
+
+/// Options whose every scored batch takes 1.5 s: a job of another client holds the
+/// worker that long, and the workbench's jobs wait behind it.
+fn slow_options() -> HostOptions {
+    HostOptions {
+        inline_wait: Some(Duration::from_millis(20)),
+        delay: Duration::from_millis(1500),
+        ..HostOptions::default()
+    }
 }
 
 fn press(bench: &mut Workbench, code: KeyCode) {

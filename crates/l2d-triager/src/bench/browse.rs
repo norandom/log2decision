@@ -103,19 +103,7 @@ impl Workbench {
                         states.iter().map(|(i, s)| (*i, s.as_str())).collect();
                     self.region(&states)?;
                 }
-                Focus::Fields => {
-                    let field = self
-                        .frame()
-                        .fields
-                        .ready()
-                        .and_then(|fields| fields.get(self.field_index))
-                        .map(|field| field.name.clone())
-                        .ok_or("No field is selected.")?;
-                    self.queue.push_back(Op::Values {
-                        frame: self.active,
-                        field,
-                    });
-                }
+                Focus::Fields => self.open_values()?,
             },
             KeyCode::Char('[') => self.sidebar = self.sidebar.saturating_sub(2).max(20),
             KeyCode::Char(']') => self.sidebar = (self.sidebar + 2).min(68),
