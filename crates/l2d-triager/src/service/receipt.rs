@@ -46,29 +46,37 @@ use std::path::PathBuf;
 use l2d_core::L2dError;
 
 use super::HostConfig;
-use super::wire::{self, Fault};
+use super::wire::Fault;
 
 // The children keep their paths `super::<module>::...` of the service's modules:
 // these imports make them resolve through this module.
 use super::recommend;
 
+mod job;
 mod read;
+mod reader;
 mod reopen;
+mod reopen_feed;
+mod reopen_header;
 mod reopen_rows;
 mod reopen_sets;
 mod reopened;
 mod retains;
 mod save;
+mod save_blocks;
 mod save_publish;
 mod write;
 
+use job::Job;
 use read::{Row, number, read_line};
-use reopen::{AttachedSource, Described};
-use reopen_rows::reopen_rows;
-use reopen_sets::reopen_sets;
-use reopened::{rebuild_allocation, reopened_result};
+use reader::{ReceiptReader, Section};
+use reopen::Described;
+use reopen_feed::RowFeed;
+use reopen_header::ReopenHeader;
+use reopen_rows::RetainedRows;
+use reopened::{ReopenedSet, rebuild_allocation};
 use retains::{describe_set, recipe};
-use save_publish::save_publish;
+use save_blocks::{JudgedSet, SaveBlocks, SaveCounts};
 use write::{Hashed, JudgedSource, retained_at, row_line};
 
 pub(crate) use read::recipe_of;

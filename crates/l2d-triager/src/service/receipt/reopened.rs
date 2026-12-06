@@ -13,43 +13,64 @@ use super::super::state::{Population, Producer, Set, SetKind, Snapshot};
 use super::super::wire::{self, VERSION};
 use super::damaged;
 
-/// The result of a reopened selection or view.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn reopened_result(
-    handle: &str,
-    kind: SetKind,
-    snapshot: &Snapshot,
-    population: &Population,
-    producer: &Producer,
-    tally: &Tally,
-    revision: &str,
-    coverage: &Value,
-    saved_from: Value,
-) -> String {
-    let mut result = json!({
-        "v": VERSION,
-        "status": "ready",
-        "kind": kind.name(),
-        "snapshot": snapshot.handle,
-        "scope": population.handle(),
-        "producer": producer.describe(),
-        "revision": revision,
-        "counts": tally.counts(),
-        "occurrence_counts": tally.occurrence_counts(),
-        "coverage": ops::coverage(tally, "not_retained_or_not_evaluated"),
-        "saved_coverage": coverage,
-        "retained_from": saved_from,
-        "evidence": {"tool": "triager_inspect", "handle": handle, "views": ["records", "evidence"]},
-        "cost": {"archive_scans": 0, "rows_scored": 0, "response_bytes": 0},
-    });
-    match kind {
-        SetKind::View => {
-            result["view"] = json!(handle);
-            result["parent"] = json!(population.handle());
+/// A reopened selection or view, as its result states it.
+pub(super) struct ReopenedSet<'a> {
+    /// The handle it is reopened under.
+    pub(super) handle: &'a str,
+    /// A selection or a view.
+    pub(super) kind: SetKind,
+    /// The reopened snapshot it belongs to.
+    pub(super) snapshot: &'a Snapshot,
+    /// What it was made in: the snapshot or its parent set.
+    pub(super) population: &'a Population,
+    /// What made it, as the receipt retained it.
+    pub(super) producer: &'a Producer,
+    /// Its counts, as reopened.
+    pub(super) tally: &'a Tally,
+    /// Its revision, as reopened.
+    pub(super) revision: &'a str,
+    /// Its coverage as the receipt states it of the saved set.
+    pub(super) coverage: &'a Value,
+}
+
+impl ReopenedSet<'_> {
+    /// The result of the set; `saved_from` names the receipt and the set it was saved as.
+    pub(super) fn result(&self, saved_from: Value) -> String {
+        let Self {
+            handle,
+            kind,
+            snapshot,
+            population,
+            producer,
+            tally,
+            revision,
+            coverage,
+        } = *self;
+        let mut result = json!({
+            "v": VERSION,
+            "status": "ready",
+            "kind": kind.name(),
+            "snapshot": snapshot.handle,
+            "scope": population.handle(),
+            "producer": producer.describe(),
+            "revision": revision,
+            "counts": tally.counts(),
+            "occurrence_counts": tally.occurrence_counts(),
+            "coverage": ops::coverage(tally, "not_retained_or_not_evaluated"),
+            "saved_coverage": coverage,
+            "retained_from": saved_from,
+            "evidence": {"tool": "triager_inspect", "handle": handle, "views": ["records", "evidence"]},
+            "cost": {"archive_scans": 0, "rows_scored": 0, "response_bytes": 0},
+        });
+        match kind {
+            SetKind::View => {
+                result["view"] = json!(handle);
+                result["parent"] = json!(population.handle());
+            }
+            _ => result["set"] = json!(handle),
         }
-        _ => result["set"] = json!(handle),
+        wire::with_response_bytes(result)
     }
-    wire::with_response_bytes(result)
 }
 
 /// The allocation of a reopened final work set: the request, the pools and their
