@@ -48,14 +48,15 @@
    - Scripts and logs: `D:\BuildArtifacts\log2decision\receipt-phases\` (`design.md` first; `receipt_bytes.py` needs the absolute scratch path, because the path is in every header).
 3. The review follow-ups: done on 6 December (980a4c3), style, docs and visibility only. Evidence in `D:\BuildArtifacts\log2decision\followups\`.
 4. Task 3.5: done on 6 December, reviewed and ticked. Esc in a search or budget input leaves the input first and a second Esc cancels the job (this replaces "Esc cancels a running job" in the 3.2 record below for those two inputs). A values page that ends after the analyst moved on is kept for its view, one per view, and Enter on the field shows it without a call. Evidence dated 6 December in `D:\BuildArtifacts\log2decision\task-3.5\` (older files there belong to an unrelated earlier task). The PTY and SSH driver was not rerun; its Esc cases do not touch the changed path. Tests: 322 (319 passed, 3 ignored).
-5. Next: `/kiro-validate-impl triager`, then the first release tag.
-6. The other crates, one at a time: `l2d-core`, `l2d-store`, `l2d-decide`, `l2d-baseline`, `l2d-encoder`, `l2d-eval`, `l2d-cli`, then `tools/*.py`.
+5. Receipt defects: done on 6 December (a54a214, pushed), reviewed. A re-saved final work set reopens (on reopen the allocation spec is renamed to the reopened sets); a header that is no JSON object and four more damaged shapes are refused instead of panicking the worker. 336 tests: 333 passed, 3 ignored. Evidence: `D:\BuildArtifacts\log2decision\receipt-defects\`.
+6. **Unfinished, stopped at the end of 6 December: the working tree holds uncommitted, unreviewed work.** Owner decisions of 6 December: before validation, fix the replay of receipts saved from reopened sets, harden the spec rename, and include four small review items (the list is under "Open defects" in `followups.md`).
+   - The implementer was stopped while still editing `service/receipt/reopened.rs` ("the parent field and the scope check"). Its last gate log (`receipt-replay\exit-codes.txt`, 16:46) shows fmt and clippy passing; the full test run on the final sources had not been done, and edits may have followed. Treat the tree as not known to compile.
+   - 18 changed files and two new tests (`tests/service_receipts/crafted.rs`, `replayed.rs`). A backup of the diff is `D:\BuildArtifacts\log2decision\receipt-replay\wip-2026-12-06-stopped.patch`; scripts and logs are in that folder.
+   - To resume: read the diff, build and run the gates, finish what is missing against the brief (replay over two rounds, structural rename, only `private-final`, `final-resaved` and `judged-resaved` may change bytes, no format change), then a fresh review, then commit. `origin/main` == `main` == this handover's commit; nothing of this work is committed.
+7. Then: `/kiro-validate-impl triager`, then the first release tag. The owner chose the name `v0.1.0`; ask before pushing the tag.
+8. The other crates, one at a time: `l2d-core`, `l2d-store`, `l2d-decide`, `l2d-baseline`, `l2d-encoder`, `l2d-eval`, `l2d-cli`, then `tools/*.py`.
 
-**Defects found by the receipt review, both older than the refactor and not fixed** (owner decision pending: fix before the first tag?):
-- A receipt whose header is valid JSON but not an object panics the worker at `service/receipt/reader.rs` (`header["lineage"].take()`). The job ends as interrupted and the server survives.
-- A final work set that is saved, reopened and saved again gives a receipt whose reopen is refused with "the allocation's expression does not read". Likely cause, from reading only: the rebuilt allocation keeps the spec with the old operand handles, while the save writes the operands with the new ones.
-
-**Open follow-ups** (the list is `D:\BuildArtifacts\log2decision\split-400\followups.md`): the two defects above, the flaky `service_drill_round2` test, the bench payload that drops a parse error, and style items that were left out because they are larger or touch drop points.
+**Open follow-ups** (the list is `D:\BuildArtifacts\log2decision\split-400\followups.md`): the replay defect and the rename hardening of step 6, the flaky `service_drill_round2` test, the bench payload that drops a parse error, and style items that were left out because they are larger or touch drop points.
 
 **Build output.** Never build another copy of the sources (for example a `git archive` export) into the project's target directory: Cargo gives it the same artifact names and overwrites the workspace's.
 
