@@ -1,6 +1,6 @@
 # Handover: npu-log-decision
 
-## 400-line split, in progress (handover 5 December)
+## 400-line split, in progress (handover 6 December)
 
 **How we work from now on (owner, 30 November):**
 - `main` is the single source of truth. There are no feature branches and no worktrees: work is committed on `main`.
@@ -14,7 +14,7 @@
 
 **Owner decision of 30 November on tests.** Test functions that do not fit in 400 lines move into real child modules, never `include!`. Every test keeps its name, and its path may gain one module segment. An integration test becomes `tests/<name>/main.rs` with modules, so it stays one test binary.
 
-**State.** The triager split is finished: `main` holds task 3.4 (ea051de), the guard and the split units T1–T8b, and no `l2d-triager` file is left on the allow list. Nothing after 75ea526 is pushed.
+**State.** The triager split is finished: `main` holds task 3.4 (ea051de), the guard and the split units T1–T8b, and no `l2d-triager` file is left on the allow list. `origin/main` is at 9be5df1 (pushed 6 December); the commits after it are local, and each push needs the owner's yes.
 - **Guard (39203a0).** `crates/l2d-core/tests/file_lines.rs` fails on any `.rs` file under `crates/` or `.py` file under `tools/` that is longer than 400 lines.
   - `file_lines_allow.txt` lists the files that were longer when the limit was set, with their length then (157 at the start).
   - A listed file may shrink but not grow. Its line is removed once it is split, and no line is ever added.
@@ -42,17 +42,21 @@
 
 **Order agreed with the owner on 30 November:**
 1. Finish the triager split: done on 5 December.
-2. Next: the T3 follow-up, reviewed as a refactor that preserves behaviour (not as a move):
-   - Restructure `save` and `reopen` in `service/receipt/` around named phase types (`ReceiptReader`, `ReopenHeader`, `RetainedRows`, `SaveCounts`, `SaveBlocks`). Today they take 24–27 positional parameters.
-   - Acceptance: no helper with more than 7 parameters; no `too_many_arguments` allow added; identical receipt bytes for the `service_receipts` and `mcp_receipts` fixtures; unchanged `service_receipt_memory` peaks.
-3. Task 3.5, then `/kiro-validate-impl triager`, then the first release tag.
-4. The other crates, one at a time: `l2d-core`, `l2d-store`, `l2d-decide`, `l2d-baseline`, `l2d-encoder`, `l2d-eval`, `l2d-cli`, then `tools/*.py`.
+2. The T3 follow-up: done on 6 December (f6fdb03), reviewed as a refactor that preserves behaviour.
+   - `save` and `reopen` in `service/receipt/` work on phase types: `Job`, `ReceiptReader`, `ReopenHeader`, `RowFeed`, `RetainedRows`, `ReopenedSet`, `SaveBlocks`, `JudgedSet`, `SaveCounts`. No function there takes more than 7 parameters, and the four `too_many_arguments` allows are gone.
+   - Evidence: seven receipts byte identical, 25 reopen, inspect and save results identical, 1096 malformed receipts refused identically, admitted peaks of `service_receipt_memory` unchanged. The first server's heap peak in that test varies by about 1 MiB with host load, at the old code too.
+   - Scripts and logs: `D:\BuildArtifacts\log2decision\receipt-phases\` (`design.md` first; `receipt_bytes.py` needs the absolute scratch path, because the path is in every header).
+3. The review follow-ups: done on 6 December (980a4c3), style, docs and visibility only. Evidence in `D:\BuildArtifacts\log2decision\followups\`.
+4. Next: task 3.5, then `/kiro-validate-impl triager`, then the first release tag.
+5. The other crates, one at a time: `l2d-core`, `l2d-store`, `l2d-decide`, `l2d-baseline`, `l2d-encoder`, `l2d-eval`, `l2d-cli`, then `tools/*.py`.
 
-**Smaller follow-ups from reviews** (the full list, with the style findings of T5–T8, is in `D:\BuildArtifacts\log2decision\split-400\followups.md`):
-- `.kiro/specs/triager/tasks.md` lines 96 and 265 still say `tests/bench.rs`; the task 3.5 plan at line 265 should say `tests/bench/`.
-- T5: the private-docs links to `MAX_BATCH_SUBMISSIONS` (`service/recommend.rs`) and `MAX_ROWS` (`service/inspect.rs`) need full paths.
-- T2: make `LISTED_FIXED_BYTES` private in `ops/listed.rs`; add one-line docs to `ready_producer`, `derive_from` and `Ready`.
-- T1: `state.rs` and `membership.rs` import sibling modules privately so that moved `super::x::` paths resolve. These could become `crate::service::` paths.
+**Defects found by the receipt review, both older than the refactor and not fixed** (owner decision pending: fix before the first tag?):
+- A receipt whose header is valid JSON but not an object panics the worker at `service/receipt/reader.rs` (`header["lineage"].take()`). The job ends as interrupted and the server survives.
+- A final work set that is saved, reopened and saved again gives a receipt whose reopen is refused with "the allocation's expression does not read". Likely cause, from reading only: the rebuilt allocation keeps the spec with the old operand handles, while the save writes the operands with the new ones.
+
+**Open follow-ups** (the list is `D:\BuildArtifacts\log2decision\split-400\followups.md`): the two defects above, the flaky `service_drill_round2` test, the bench payload that drops a parse error, and style items that were left out because they are larger or touch drop points.
+
+**Build output.** Never build another copy of the sources (for example a `git archive` export) into the project's target directory: Cargo gives it the same artifact names and overwrites the workspace's.
 
 **Owner decisions of 30 November on task 3.4** (recorded in its tasks.md record and in interface.md):
 - The names `cost.moved_to_disk {tables, bytes, refused_attempt}`, `activity.tables_moved_to_disk` and `activity.bytes_moved_to_disk` are confirmed as built.
