@@ -116,6 +116,34 @@ fn esc_in_an_input_leaves_it_first_and_a_second_esc_cancels_the_job() {
     assert!(!notice(&mut bench).contains("Saved"));
 }
 
+/// With a cancel already requested, an input opened meanwhile does not say that a
+/// second Esc cancels: the status line says what it says of a pending cancel.
+#[test]
+fn an_input_opened_while_a_cancel_is_pending_does_not_offer_to_cancel_again() {
+    let (_dir, mut bench, d) = at_a_minus_b();
+    hold_the_worker(
+        &bench,
+        json!({"ref": "public-fixture", "entries": ["*.log"]}),
+    );
+    drill_waits(&mut bench, '2');
+    press(&mut bench, KeyCode::Esc);
+    assert!(bench.render_text(120, 36).contains("cancel requested"));
+    press(&mut bench, KeyCode::Char('/'));
+    type_text(&mut bench, "x");
+    let screen = bench.render_text(120, 36);
+    assert!(
+        screen.contains("Enter runs"),
+        "the search is open:\n{screen}"
+    );
+    assert!(
+        screen.contains("· cancel requested · Esc cancels") && !screen.contains("second Esc"),
+        "the pending cancel is shown as before:\n{screen}"
+    );
+    bench.settle();
+    assert!(notice(&mut bench).contains("Cancelled a in · b in"));
+    assert_eq!(bench.active_handle(), d, "nothing was drilled");
+}
+
 #[test]
 fn esc_without_an_input_or_without_a_job_keeps_its_meaning() {
     let (_dir, mut bench, d) = at_a_minus_b();

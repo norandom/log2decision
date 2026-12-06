@@ -46,7 +46,8 @@ pub(super) fn status(frame: &mut Frame, bench: &Workbench, area: Rect) {
                 } else {
                     "job"
                 },
-                if bench.mode.is_input() {
+                // A cancel already asked for is shown as such, an input open or not.
+                if !pending.cancel && bench.mode.is_input() {
                     "Esc leaves the input, a second Esc cancels"
                 } else {
                     "Esc cancels"

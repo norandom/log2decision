@@ -73,15 +73,75 @@ impl ReopenedSet<'_> {
     }
 }
 
+/// The sets a reopened final work set was allocated over, as its receipt names them and
+/// as they are reopened.
+pub(super) struct ReopenedInputs<'a> {
+    /// The inputs of the final set as the header lists them: their handles when saved.
+    pub(super) saved: &'a Value,
+    /// The same inputs reopened, in the same order; the operands are the first of them.
+    pub(super) inputs: &'a [Arc<Set>],
+    /// The handle of the population the final set is reopened in.
+    pub(super) population: &'a str,
+}
+
+impl ReopenedInputs<'_> {
+    /// The handle under which the set the receipt names `saved` is reopened: an operand
+    /// by its place among `operands`, as the expressions read it, another input by its
+    /// place among the inputs.
+    fn reopened(&self, saved: &str, operands: &[&str]) -> Option<&str> {
+        operands
+            .iter()
+            .position(|operand| *operand == saved)
+            .or_else(|| {
+                self.saved
+                    .as_array()?
+                    .iter()
+                    .position(|input| input == saved)
+            })
+            .and_then(|at| self.inputs.get(at))
+            .map(|set| set.handle.as_str())
+    }
+
+    /// Names every set `value` names by its saved handle by the handle it is reopened
+    /// under, in place: a handle as long as the one it replaces takes no allocation.
+    fn rename(&self, value: &mut Value, operands: &[&str]) {
+        match value {
+            Value::String(text) => {
+                if let Some(handle) = self.reopened(text, operands) {
+                    text.clear();
+                    text.push_str(handle);
+                }
+            }
+            Value::Array(items) => {
+                for item in items {
+                    self.rename(item, operands);
+                }
+            }
+            Value::Object(fields) => {
+                for item in fields.values_mut() {
+                    self.rename(item, operands);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 /// The allocation of a reopened final work set: the request, the pools and their
 /// counts from the header, the slots from the rows.
+///
+/// The request names the sets of this session: every handle it names an operand, a
+/// score set or another input by is the one that set is reopened under, and its scope
+/// is the population the set is reopened in. A save writes the request beside the
+/// operands' handles, and the next reopen reads the one with the other.
 pub(super) fn rebuild_allocation(
     block: &Value,
-    inputs: &[Arc<Set>],
+    over: &ReopenedInputs<'_>,
     mut slots: Vec<(usize, Slot)>,
     slot_count: usize,
 ) -> Result<Allocation, L2dError> {
-    let spec = block["spec"].clone();
+    let inputs = over.inputs;
+    let mut spec = block["spec"].clone();
     let operand_handles: Vec<&str> = block["operands"]
         .as_array()
         .map(|handles| handles.iter().filter_map(Value::as_str).collect())
@@ -166,6 +226,23 @@ pub(super) fn rebuild_allocation(
     {
         return Err(damaged("the slots of the work set are not one each"));
     }
+    // A result states what each pool and the budget leave unused, and what the pools
+    // drew outside the candidate: a pool selects no more than its limit, the budget
+    // holds every slot, and the draws add up.
+    let total = spec["budget"]["total"].as_u64().unwrap_or(0);
+    if slots.len() as u64 > total
+        || outcomes
+            .iter()
+            .any(|outcome| outcome.selected > outcome.limit)
+        || outcomes
+            .iter()
+            .try_fold(0u64, |sum, outcome| {
+                sum.checked_add(outcome.outside_candidate)
+            })
+            .is_none()
+    {
+        return Err(damaged("the allocation's pools and their counts disagree"));
+    }
     let slots: Vec<Slot> = slots.into_iter().map(|(_, slot)| slot).collect();
     let mut by_row: Vec<(u64, u32)> = slots
         .iter()
@@ -179,8 +256,13 @@ pub(super) fn rebuild_allocation(
             value["occurrences"].as_u64().unwrap_or(0),
         )
     };
+    over.rename(&mut spec, &operand_handles);
+    if let Some(Value::String(scope)) = spec.get_mut("scope") {
+        scope.clear();
+        scope.push_str(over.population);
+    }
     Ok(Allocation {
-        total: spec["budget"]["total"].as_u64().unwrap_or(0),
+        total,
         spec,
         names,
         operands,

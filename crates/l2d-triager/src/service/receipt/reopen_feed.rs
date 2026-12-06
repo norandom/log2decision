@@ -116,9 +116,12 @@ impl<'a> RowFeed<'a> {
                     .ok_or_else(|| damaged("a state code is not 0 to 3"))?;
                 put_code(&mut set.code_block, at, code);
                 if let Some(index) = set.values {
-                    let hex = &values[8 * index..8 * index + 8];
-                    let bits = u32::from_str_radix(hex, 16)
-                        .map_err(|_| damaged("a value is not 8 hex digits"))?;
+                    // `get`, not slicing: eight bytes of text that is not ASCII may end
+                    // within a character.
+                    let bits = values
+                        .get(8 * index..8 * index + 8)
+                        .and_then(|hex| u32::from_str_radix(hex, 16).ok())
+                        .ok_or_else(|| damaged("a value is not 8 hex digits"))?;
                     set.value_block[at * 4..at * 4 + 4].copy_from_slice(&bits.to_le_bytes());
                 }
             }

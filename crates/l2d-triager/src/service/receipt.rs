@@ -74,7 +74,7 @@ use reopen::Described;
 use reopen_feed::RowFeed;
 use reopen_header::{ReceiptHead, ReopenHeader};
 use reopen_rows::RetainedRows;
-use reopened::{ReopenedSet, rebuild_allocation};
+use reopened::{ReopenedInputs, ReopenedSet, rebuild_allocation};
 use retains::{describe_set, recipe};
 use save_blocks::{JudgedSet, SaveBlocks, SaveCounts};
 use write::{Hashed, JudgedSource, retained_at, row_line};

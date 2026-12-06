@@ -11,7 +11,10 @@ use super::super::allocate;
 use super::super::ops::{self, ARTIFACT_FIXED_BYTES, Commit, Cost, Done, TALLY_BYTES, registry};
 use super::super::state::{Population, Producer, Retained, Set, SetKind, Snapshot};
 use super::super::wire::{self, Fault, VERSION};
-use super::{Job, ReopenHeader, ReopenTask, ReopenedSet, RetainedRows, rebuild_allocation};
+use super::{
+    Job, ReopenHeader, ReopenTask, ReopenedInputs, ReopenedSet, RetainedRows, damaged,
+    rebuild_allocation,
+};
 
 impl RetainedRows {
     /// The last part of a reopen: the snapshot and every set as the receipt retained
@@ -132,6 +135,11 @@ impl RetainedRows {
                 .set("output", rows)
                 .set("tables_on_disk", on_disk)
                 .set("index_on_disk", snapshot.scope.index_on_disk());
+            // The source block takes what is attached: a source that is no object (nor
+            // missing) cannot take it.
+            if !matches!(header.json()["source"], Value::Object(_) | Value::Null) {
+                return Err(damaged("the header's source is no JSON object").into());
+            }
             let mut source_block = header.json()["source"].clone();
             let capabilities = match attached {
                 Some(source) => {
@@ -239,9 +247,14 @@ impl RetainedRows {
                 };
                 let handle = handles[index].clone();
                 let allocation = if set.kind == SetKind::Final {
+                    let over = ReopenedInputs {
+                        saved: &listed_set["inputs"],
+                        inputs: &inputs,
+                        population: population.handle(),
+                    };
                     Some(Arc::new(rebuild_allocation(
                         &header.json()["allocation"],
-                        &inputs,
+                        &over,
                         std::mem::take(&mut slots),
                         slot_count,
                     )?))

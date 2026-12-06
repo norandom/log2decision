@@ -180,6 +180,7 @@ impl ReopenHeader {
                 .map_err(|_| damaged("a judgment line is malformed"))?;
             let position = wire::record_position(&id)
                 .ok_or_else(|| damaged("a judgment has no record handle"))?;
+            let detail_is_object = detail.is_object();
             let detail = detail.to_string().into_boxed_str();
             read_bytes += detail.len() as u64;
             let records = &mut sets
@@ -192,6 +193,10 @@ impl ReopenHeader {
                 || read_bytes > self.judged_bytes
             {
                 return Err(damaged("the judgments are not in order or not as counted").into());
+            }
+            // The detail is an object, which an evidence read adds the run to.
+            if !detail_is_object {
+                return Err(damaged("a judgment line is malformed").into());
             }
             records.push((position, detail));
         }

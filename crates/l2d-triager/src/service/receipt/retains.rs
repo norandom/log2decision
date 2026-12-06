@@ -190,8 +190,12 @@ pub(super) fn recipe(
                     .map(|(operand, name)| (name.clone(), json!(format!("${}", name_of(operand)))))
                     .collect();
                 let mut budget = rename_handles(&described["budget"], &names);
-                for pool in budget["pools"].as_array_mut().into_iter().flatten() {
-                    for key in pool["order"].as_array_mut().into_iter().flatten() {
+                // `get_mut`: the budget a receipt describes may be no object, and indexing
+                // that by a key would panic.
+                let pools = budget.get_mut("pools").and_then(Value::as_array_mut);
+                for pool in pools.into_iter().flatten() {
+                    let order = pool.get_mut("order").and_then(Value::as_array_mut);
+                    for key in order.into_iter().flatten() {
                         // A name has no '-'; a handle that was not renamed has.
                         if let Some(handle) = key.get("score_desc").and_then(Value::as_str)
                             && handle.contains('-')

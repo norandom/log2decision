@@ -8,11 +8,11 @@ use super::op::{Action, Item, Mode, Op};
 use super::{Workbench, draw, pair};
 
 /// One value of a values page with its counts.
-#[derive(Debug, Clone)]
-pub(super) struct ValueRow {
-    pub(super) text: String,
-    pub(super) originals: u64,
-    pub(super) occurrences: u64,
+#[derive(Debug)]
+struct ValueRow {
+    text: String,
+    originals: u64,
+    occurrences: u64,
 }
 
 /// A values page as the service returned it: the field, its listed values, the
@@ -20,13 +20,13 @@ pub(super) struct ValueRow {
 ///
 /// It holds no more than the text of the result it was read from, which the service
 /// bounds (`wire::MAX_RESULT_BYTES`); a page lists at most `VALUE_ROWS` values.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub(super) struct Values {
-    pub(super) field: String,
-    pub(super) rows: Vec<ValueRow>,
-    pub(super) missing: (u64, u64),
-    pub(super) total: u64,
-    pub(super) ranking_exact: bool,
+    field: String,
+    rows: Vec<ValueRow>,
+    missing: (u64, u64),
+    total: u64,
+    ranking_exact: bool,
 }
 
 impl Values {

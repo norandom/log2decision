@@ -1,7 +1,8 @@
 //! Triager task 2.2, requirements 2.3, 3.1, 3.2, 3.3, 4.1, 4.3, 6.1 and 6.3: one
 //! review budget allocated once over named pools against an independent oracle; a
 //! candidate view and a final work set saved as receipts and reopened by other
-//! servers without their source and without new work; atomic, checked receipts; the
+//! servers without their source and without new work, and saved there again; atomic,
+//! checked receipts, a damaged one refused and never by a worker that panics; the
 //! recipe of a receipt replayed on the same and on a changed source; and a late job
 //! that completes under the parent it was started in.
 
@@ -18,10 +19,12 @@ use support::{
 };
 
 mod allocation;
+mod damaged;
 mod evidence;
 mod published;
 mod reopen;
 mod replay;
+mod resaved;
 mod sources;
 
 /// What the stand-in for C says of the original at `index` of the universe.

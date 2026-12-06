@@ -160,6 +160,11 @@ impl ReceiptReader {
 
     /// Reads the header line of `header_bytes` bytes and parses it. The content digest
     /// takes it without its lineage.
+    ///
+    /// # Errors
+    ///
+    /// A refusal when the line is not as long as the preamble says, or is no JSON
+    /// object.
     pub(super) fn read_header(&mut self, header_bytes: usize) -> Result<Value, L2dError> {
         let mut text: Vec<u8> = Vec::with_capacity(header_bytes + 2);
         if !self.read_into(Section::Head, &mut text, header_bytes)? || text.len() != header_bytes {
@@ -168,6 +173,11 @@ impl ReceiptReader {
         let mut header: Value =
             serde_json::from_slice(&text).map_err(|_| damaged("the header is no JSON object"))?;
         drop(text);
+        // JSON that is no object has no lineage to take out: indexing it by a key would
+        // panic (or, for null, make an object of it).
+        if !header.is_object() {
+            return Err(damaged("the header is no JSON object"));
+        }
         {
             // The content without the lineage, taken out and put back: no copy is made.
             let lineage = header["lineage"].take();
