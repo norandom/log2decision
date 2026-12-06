@@ -9,34 +9,68 @@ use super::super::allocate::Slot;
 use super::super::membership::put_code;
 use super::super::tables::BLOCK_ROWS;
 use super::super::wire;
-use super::{Described, MAX_ROW_BYTES, ReceiptReader, Row, Section, damaged};
+use super::{Described, MAX_ROW_BYTES, ReceiptReader, ReopenHeader, Row, Section, damaged};
 use crate::scope::{NativeId, RetainedPush};
 
 /// The rows of a receipt as they are fed to the relation a reopen builds.
 pub(super) struct RowFeed<'a> {
     /// The reader, at the first row.
-    pub(super) reader: &'a mut ReceiptReader,
+    reader: &'a mut ReceiptReader,
     /// The sets whose blocks take the states and values of the rows.
-    pub(super) sets: &'a mut [Described],
+    sets: &'a mut [Described],
     /// The slots of the saved work set, by their index in it, as the rows hold them.
-    pub(super) slots: &'a mut Vec<(usize, Slot)>,
+    slots: &'a mut Vec<(usize, Slot)>,
     /// The buffer of a row line.
-    pub(super) line: Vec<u8>,
+    line: Vec<u8>,
     /// The rows the preamble counts.
-    pub(super) rows: u64,
+    rows: u64,
     /// The sets that keep values beside their states.
-    pub(super) valued: usize,
+    valued: usize,
     /// The slots of the saved work set.
-    pub(super) slot_count: usize,
+    slot_count: usize,
     /// Set when the job is cancelled.
-    pub(super) cancel: &'a AtomicBool,
+    cancel: &'a AtomicBool,
     /// The occurrences of the rows fed so far.
-    pub(super) occurrences: u64,
+    occurrences: u64,
     /// The rows fed so far.
-    pub(super) read: u64,
+    read: u64,
 }
 
-impl RowFeed<'_> {
+impl<'a> RowFeed<'a> {
+    /// A feed of the rows `header` counts, from `reader` into the blocks of `sets` and
+    /// into `slots`, through the row buffer `line`; it stops when `cancel` is set.
+    pub(super) fn new(
+        header: &ReopenHeader,
+        reader: &'a mut ReceiptReader,
+        sets: &'a mut [Described],
+        slots: &'a mut Vec<(usize, Slot)>,
+        line: Vec<u8>,
+        cancel: &'a AtomicBool,
+    ) -> Self {
+        Self {
+            reader,
+            sets,
+            slots,
+            line,
+            rows: header.rows,
+            valued: header.valued,
+            slot_count: header.slot_count,
+            cancel,
+            occurrences: 0,
+            read: 0,
+        }
+    }
+
+    /// The occurrences of the rows fed so far.
+    pub(super) fn occurrences(&self) -> u64 {
+        self.occurrences
+    }
+
+    /// The rows fed so far.
+    pub(super) fn rows_read(&self) -> u64 {
+        self.read
+    }
+
     /// Feeds every row: its original to the relation through `push`, its states and
     /// values to the blocks of the sets, written to their tables a block at a time, and
     /// its slot to the slots.

@@ -35,7 +35,7 @@
 //! record with a reason of at most [`MAX_REASON_BYTES`]). Every batch and submission
 //! is asked of the budget before it is kept and held from then on; a run is bounded by
 //! [`MAX_BATCHES`] batches of at most [`MAX_ROWS`] records and
-//! [`MAX_BATCH_SUBMISSIONS`] submissions a batch.
+//! [`MAX_BATCH_SUBMISSIONS`](crate::service::state::MAX_BATCH_SUBMISSIONS) submissions a batch.
 
 use std::path::PathBuf;
 use std::sync::Arc;

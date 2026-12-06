@@ -5,8 +5,8 @@
 //! snapshot's relation; none of them reads the source, except an excerpt, which is one
 //! admitted read of the source on the worker. Totals come from the committed counts,
 //! never from a page. What a call builds stays within the adapter's fixed share
-//! ([`super::ADAPTER_FIXED_BYTES`]): at most [`MAX_ROWS`] rows, one response, and the
-//! blocks a table is read through ([`READ_BLOCK_BYTES`]).
+//! ([`super::ADAPTER_FIXED_BYTES`]): at most [`MAX_ROWS`](crate::service::wire::MAX_ROWS)
+//! rows, one response, and the blocks a table is read through ([`READ_BLOCK_BYTES`]).
 //!
 //! The rows of a relation are in the order of the record IDs, so a page is the next
 //! members after its cursor: it reads the codes of its population from the cursor on

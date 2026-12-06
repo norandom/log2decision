@@ -1,13 +1,16 @@
 //! Opens an immutable, local projection of evidence already retained by the analyst.
-use crate::flow::{CProducer, Dataset, Occurrence, Recommendation, Record};
+
+use std::fs::File;
+use std::io::Read;
+use std::path::Path;
+
 use l2d_core::input::content_sha256;
 use l2d_core::marks::InputInterpretation;
 use l2d_core::{L2dError, MemoryBudget};
 use l2d_decide::policy::{PolicyReport, Queue};
 use serde::Deserialize;
-use std::fs::File;
-use std::io::Read;
-use std::path::Path;
+
+use crate::flow::{CProducer, Dataset, Occurrence, Recommendation, Record};
 
 const DEMO: &[u8] = include_bytes!("../fixtures/auth-demo.json");
 const MAX_REPORT_BYTES: u64 = 16 * 1024 * 1024;

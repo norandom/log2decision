@@ -6,8 +6,8 @@ use std::time::Instant;
 
 use serde_json::{Value, json};
 
-use super::Load;
 use super::draw;
+use super::frame::Load;
 
 /// The syntaxes of a search: the filter producer's.
 pub(super) const SYNTAXES: [&str; 3] = ["glob", "literal", "regex"];

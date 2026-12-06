@@ -53,7 +53,7 @@ impl Expr {
                 .ok_or_else(|| {
                     Fault::invalid(format!(
                         "`expr` names the set `{}`, which `sets` does not define",
-                        super::wire::clip(name, 64).0
+                        crate::service::wire::clip(name, 64).0
                     ))
                 }),
             Value::Object(fields) if fields.len() == 1 => {
@@ -95,7 +95,7 @@ impl Expr {
                     other => Err(Fault::invalid(format!(
                         "`expr` uses `{}`; the operators are `union`, `intersection`, \
                          `difference` and `complement`",
-                        super::wire::clip(other, 64).0
+                        crate::service::wire::clip(other, 64).0
                     ))),
                 }
             }
@@ -126,7 +126,7 @@ impl Expr {
         let index = names.iter().position(|known| known == set).ok_or_else(|| {
             Fault::invalid(format!(
                 "`state` in `expr` names the set `{}`, which `sets` does not define",
-                super::wire::clip(set, 64).0
+                crate::service::wire::clip(set, 64).0
             ))
         })?;
         let state = match is.as_str() {

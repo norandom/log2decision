@@ -14,11 +14,11 @@ pub(crate) struct Registry {
     /// Runs by their own handle and by the handle of every batch they issued.
     runs: HashMap<String, Arc<Run>>,
     /// Occurrence projections in the order they were committed.
-    projections: Vec<Arc<super::project::Projection>>,
+    projections: Vec<Arc<crate::service::project::Projection>>,
 }
 
 impl Registry {
-    pub fn projection(&self, handle: &str) -> Option<Arc<super::project::Projection>> {
+    pub fn projection(&self, handle: &str) -> Option<Arc<crate::service::project::Projection>> {
         self.projections
             .iter()
             .find(|projection| projection.handle == handle)
@@ -27,7 +27,10 @@ impl Registry {
 
     /// The projection of `snapshot` committed last; it declares all the earlier ones
     /// did.
-    pub fn latest_projection(&self, snapshot: &str) -> Option<Arc<super::project::Projection>> {
+    pub fn latest_projection(
+        &self,
+        snapshot: &str,
+    ) -> Option<Arc<crate::service::project::Projection>> {
         self.projections
             .iter()
             .rev()
@@ -35,12 +38,12 @@ impl Registry {
             .cloned()
     }
 
-    pub fn insert_projection(&mut self, projection: Arc<super::project::Projection>) {
+    pub fn insert_projection(&mut self, projection: Arc<crate::service::project::Projection>) {
         self.projections.push(projection);
     }
 
     /// Every committed occurrence projection, superseded ones included.
-    pub fn projections(&self) -> impl Iterator<Item = &Arc<super::project::Projection>> {
+    pub fn projections(&self) -> impl Iterator<Item = &Arc<crate::service::project::Projection>> {
         self.projections.iter()
     }
 
@@ -75,7 +78,7 @@ impl Registry {
                 format!(
                     "`{}` names no refinement of this project and server; refinements are \
                      issued by `triager_refine`",
-                    super::wire::clip(handle, 80).0
+                    crate::service::wire::clip(handle, 80).0
                 ),
             )
         })
@@ -117,7 +120,7 @@ impl Registry {
             format!(
                 "`{}` names nothing of this project and server; handles are issued by \
                  `triager_open`, `triager_select` and `triager_compose`",
-                super::wire::clip(handle, 80).0
+                crate::service::wire::clip(handle, 80).0
             ),
         )
     }

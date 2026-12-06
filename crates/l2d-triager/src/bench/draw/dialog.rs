@@ -10,11 +10,13 @@ use ratatui::{
 };
 use serde_json::Value;
 
-use super::super::{Load, WORK, Workbench};
 use super::{ACCENT, MUTED, WARN, block, grouped, style};
 use super::{excerpt, safe};
+use crate::bench::Workbench;
+use crate::bench::frame::Load;
+use crate::bench::op::WORK;
 
-fn work(activity: &Option<Value>) -> String {
+fn work(activity: Option<&Value>) -> String {
     match activity {
         Some(activity) => {
             let get = |key: &str| activity[key].as_u64().unwrap_or(0);
@@ -51,7 +53,7 @@ pub(super) fn status(frame: &mut Frame, bench: &Workbench, area: Rect) {
         None if !bench.notice.is_empty() => {
             Line::from(Span::styled(excerpt(&bench.notice, 600), style(WARN)))
         }
-        None => Line::from(work(&bench.activity)),
+        None => Line::from(work(bench.activity.as_ref())),
     };
     let timing = format!(
         "layout {} µs · draw {} µs · call {}",
@@ -129,7 +131,6 @@ pub(super) fn list_dialog(
 }
 
 pub(super) fn evidence_lines(
-    bench: &Workbench,
     record: &str,
     data: &Load<Value>,
     excerpt_load: &Load<Value>,
@@ -268,6 +269,5 @@ pub(super) fn evidence_lines(
             )));
         }
     }
-    let _ = bench;
     lines
 }

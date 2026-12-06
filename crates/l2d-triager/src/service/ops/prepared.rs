@@ -76,6 +76,7 @@ pub(super) fn prepared(
     }
 }
 
+/// Derives the selection's states, and its scores, from a prepared set instead of the producer.
 pub(super) fn derive_from(
     worker: &Worker<'_>,
     task: &SelectTask,

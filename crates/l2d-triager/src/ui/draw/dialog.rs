@@ -9,9 +9,9 @@ use ratatui::{
     widgets::{Clear, Paragraph, Wrap},
 };
 
-use super::super::{App, Menu, REGIONS};
 use super::{ACCENT, block, excerpt, safe, scope, score_labels, style};
 use crate::flow::Recommendation;
+use crate::ui::{App, Menu, REGIONS};
 
 fn dialog_area(area: Rect) -> Rect {
     let width = area.width.saturating_sub(4).min(98);

@@ -1,7 +1,7 @@
 //! What a pane shows: the state of its call, pages of record rows, regions, fields,
 //! histograms and reductions, and the frame of one view.
 
-use super::Kind;
+use super::start::Kind;
 
 /// What a pane shows before, while and after its call.
 #[derive(Debug, Clone)]

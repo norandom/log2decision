@@ -65,7 +65,7 @@ impl ReopenHeader {
             free_disk_bytes: config.free_disk_bytes,
             ..ScopeSettings::new(job.worker.fresh_dir("snapshot"))
         };
-        let entry_patterns: Vec<String> = self.json["source"]["entries"]
+        let entry_patterns: Vec<String> = self.json()["source"]["entries"]
             .as_array()
             .map(|entries| {
                 entries
@@ -74,7 +74,7 @@ impl ReopenHeader {
                     .collect()
             })
             .unwrap_or_default();
-        let content_sha256 = self.json["source"]["content_sha256"]
+        let content_sha256 = self.json()["source"]["content_sha256"]
             .as_str()
             .unwrap_or_default()
             .to_string();
@@ -84,21 +84,17 @@ impl ReopenHeader {
             archive_entries: Some(entry_patterns.clone()),
             interpretation: None,
         });
-        let complete = self.json["snapshot"]["completeness"]["complete"] == true;
+        let complete = self.json()["snapshot"]["completeness"]["complete"] == true;
         let line: Vec<u8> = Vec::with_capacity(MAX_ROW_BYTES + 2);
         reader.hold(job.worker.budget);
-        let mut feed = RowFeed {
-            reader: &mut reader,
-            sets: &mut sets,
-            slots: &mut slots,
+        let mut feed = RowFeed::new(
+            self,
+            &mut reader,
+            &mut sets,
+            &mut slots,
             line,
-            rows: self.rows,
-            valued: self.valued,
-            slot_count: self.slot_count,
-            cancel: job.worker.cancel,
-            occurrences: 0,
-            read: 0,
-        };
+            job.worker.cancel,
+        );
         let scope = Scope::from_retained(
             SourceKind::Archive,
             source,
@@ -107,14 +103,10 @@ impl ReopenHeader {
             job.worker.budget,
             &mut |push: RetainedPush<'_>| feed.feed(push),
         )?;
+        let total_occurrences = feed.occurrences();
+        let read_rows = feed.rows_read();
         // The row line is not needed past the rows.
-        let RowFeed {
-            line,
-            occurrences: total_occurrences,
-            read: read_rows,
-            ..
-        } = feed;
-        drop(line);
+        drop(feed);
         // The relation is the snapshot's to hold from here on.
         reader.keep(job.worker.budget, scope.held_bytes());
         // The trailer: every digest must be the one recomputed.

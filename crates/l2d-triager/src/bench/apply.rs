@@ -4,10 +4,10 @@
 use serde_json::{Value, json};
 
 use super::draw;
-use super::{
-    Action, Bucket, FieldRow, Frame, Histogram, Item, Kind, Load, MAX_FRAMES, Mode, Op, Page,
-    REGION_SETS, Reduction, RegionRow, Row, Workbench, pair, utc_seconds,
-};
+use super::frame::{Bucket, FieldRow, Frame, Histogram, Load, Page, Reduction, RegionRow, Row};
+use super::op::{Action, Item, Mode, Op};
+use super::start::Kind;
+use super::{MAX_FRAMES, REGION_SETS, Workbench, pair, utc_seconds};
 
 impl Workbench {
     pub(super) fn apply(&mut self, op: Op, result: &Value) {

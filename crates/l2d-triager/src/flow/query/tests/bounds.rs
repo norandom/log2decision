@@ -3,6 +3,8 @@
 //! allocates against its estimate.
 
 use super::*;
+// Heap counting for this test thread only: see `crate::test_heap`.
+use crate::test_heap as heap;
 
 #[test]
 fn predicates_compile_once_within_the_budget() {
@@ -216,8 +218,6 @@ fn string_growth_is_estimated_and_refused_before_evaluation() {
             .is_err()
     );
 }
-// Heap counting for this test thread only: see `crate::test_heap`.
-use crate::test_heap as heap;
 
 #[test]
 fn pipelines_allocate_within_their_admitted_estimate() {

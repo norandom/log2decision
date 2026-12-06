@@ -31,6 +31,7 @@ pub struct Counting;
 // counters are bookkeeping beside it.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        // SAFETY: forwarded unchanged; the caller upholds the contract of `GlobalAlloc::alloc`.
         let pointer = unsafe { System.alloc(layout) };
         if !pointer.is_null() {
             grew(layout.size());
@@ -38,6 +39,7 @@ unsafe impl GlobalAlloc for Counting {
         pointer
     }
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        // SAFETY: forwarded unchanged; the caller upholds the contract of `alloc_zeroed`.
         let pointer = unsafe { System.alloc_zeroed(layout) };
         if !pointer.is_null() {
             grew(layout.size());
@@ -45,10 +47,12 @@ unsafe impl GlobalAlloc for Counting {
         pointer
     }
     unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
+        // SAFETY: every block of this allocator came from `System` with the layout given here.
         unsafe { System.dealloc(pointer, layout) };
         shrank(layout.size());
     }
     unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        // SAFETY: `pointer` came from `System` with `layout`; the caller keeps `size` valid.
         let moved = unsafe { System.realloc(pointer, layout, size) };
         if !moved.is_null() {
             if size >= layout.size() {

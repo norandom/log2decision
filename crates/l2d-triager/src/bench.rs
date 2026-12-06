@@ -37,9 +37,8 @@ use serde_json::{Value, json};
 use crate::service::Service;
 use crate::ui::layout::Panes;
 
-use frame::{Bucket, FieldRow, Frame, Histogram, Load, Page, Reduction, RegionRow, Row};
-use op::{Action, Divider, Focus, Item, Mode, Op, Pending, SYNTAXES, Trace, WORK};
-use start::Kind;
+use frame::Frame;
+use op::{Divider, Focus, Mode, Op, Pending, Trace};
 
 pub use start::Start;
 
@@ -173,7 +172,8 @@ pub fn run(mut bench: Workbench) -> Result<(), String> {
         let completed = terminal
             .draw(|frame| draw::screen(frame, &mut bench))
             .map_err(|e| e.to_string())?;
-        bench.frame_drawn(completed.area, started.elapsed().as_micros() as u64);
+        let drawn_us = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
+        bench.frame_drawn(completed.area, drawn_us);
         // Calls are made between frames, one at a time, so input stays responsive.
         let wait = if let Some(poll) = bench.poll_interval() {
             poll

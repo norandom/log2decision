@@ -3,6 +3,8 @@
 
 use super::*;
 
+/// Runs every operation once under `setup` and gives each step's result; a measured
+/// run also checks the heap against the limit, the admitted peak and what is held.
 pub(super) fn run(dir: &std::path::Path, setup: &Setup<'_>) -> Outcome {
     let Setup {
         usable,

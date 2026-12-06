@@ -55,8 +55,7 @@ pub(crate) type Put<'a> = &'a mut dyn FnMut(u64, u8, f32) -> Result<(), L2dError
 /// What [`select_listed`] holds beside its tables and the caller's share: the run of
 /// rows the named records are found in, the blocks its members are counted from, the
 /// result and the artifact's own structure.
-pub(crate) const LISTED_FIXED_BYTES: u64 =
-    RowBlock::BYTES + TALLY_BYTES + ARTIFACT_FIXED_BYTES + 64 * 1024;
+const LISTED_FIXED_BYTES: u64 = RowBlock::BYTES + TALLY_BYTES + ARTIFACT_FIXED_BYTES + 64 * 1024;
 
 /// Makes the selection of a producer that names its records: `feed` gives every named
 /// record's position, the code of its state and the value kept beside it. A record

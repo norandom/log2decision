@@ -7,7 +7,10 @@ use ratatui::layout::{Position, Rect};
 use serde_json::{Map, Value, json};
 
 use super::draw;
-use super::{Action, Divider, Focus, Item, Kind, Load, Mode, Op, RegionRow, Workbench, utc_text};
+use super::frame::{Load, RegionRow};
+use super::op::{Action, Divider, Focus, Item, Mode, Op};
+use super::start::Kind;
+use super::{Workbench, utc_text};
 
 impl Workbench {
     pub(super) fn browse(&mut self, code: KeyCode) -> Result<bool, String> {

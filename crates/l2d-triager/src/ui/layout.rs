@@ -1,3 +1,6 @@
+//! The panes of the terminal browser and the workbench (header, search, time, fields,
+//! results and status), solved as a flex layout for one terminal area.
+
 use ratatui::layout::Rect;
 use taffy::prelude::{AvailableSpace, FlexDirection, Size, Style, TaffyTree, auto, length};
 

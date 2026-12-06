@@ -72,7 +72,7 @@ use read::{Row, number, read_line};
 use reader::{ReceiptReader, Section};
 use reopen::Described;
 use reopen_feed::RowFeed;
-use reopen_header::ReopenHeader;
+use reopen_header::{ReceiptHead, ReopenHeader};
 use reopen_rows::RetainedRows;
 use reopened::{ReopenedSet, rebuild_allocation};
 use retains::{describe_set, recipe};

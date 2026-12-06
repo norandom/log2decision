@@ -1,5 +1,5 @@
 //! Reopening, up to the rows: the preamble, the header and the sets it lists, the recipe
-//! and the entry names.
+//! and the entry names. `impl ReopenHeader` continues in `reopen_rows.rs` with the rows.
 
 use std::path::PathBuf;
 
@@ -72,8 +72,9 @@ pub(super) struct ReopenHeader {
     /// The bytes of their details.
     pub(super) judged_bytes: u64,
     /// The header line, parsed: the source, the snapshot, every set and the recipe as
-    /// the save described them. Its `sets` are [`ReopenHeader::listed`].
-    pub(super) json: Value,
+    /// the save described them. Its `sets` are [`ReopenHeader::listed`]. Private and
+    /// read-only through [`ReopenHeader::json`], so the sets stay as they were checked.
+    json: Value,
     /// Whether the receipt retains a public fixture.
     pub(super) public: bool,
     /// The source the receipt names, when this host registers it now.
@@ -87,15 +88,24 @@ pub(super) struct ReopenHeader {
     pub(super) entry_share: u64,
 }
 
+/// The head of a receipt as [`ReopenHeader::read`] gives it: the header stays to the
+/// end of the reopen, the sets and the entries move on to the rows.
+pub(super) struct ReceiptHead {
+    /// What the head says.
+    pub(super) header: ReopenHeader,
+    /// The sets the header lists, each after what it was made from.
+    pub(super) sets: Vec<Described>,
+    /// The entries of the retained originals, by entry index.
+    pub(super) reports: Vec<EntryReport>,
+}
+
 impl ReopenHeader {
     /// Reads the head of the receipt `reader` is at: the preamble, the header, the
-    /// recipe and the entry names. Returns what the head says, the sets the header
-    /// lists, each after what it was made from, and the entries of the retained
-    /// originals, by entry index.
+    /// recipe and the entry names.
     pub(super) fn read(
         job: &mut Job<'_, '_, ReopenTask>,
         reader: &mut ReceiptReader,
-    ) -> Result<(Self, Vec<Described>, Vec<EntryReport>), Fault> {
+    ) -> Result<ReceiptHead, Fault> {
         let config = job.config();
         let project = &config.project;
         let Some(line) = reader.read(Section::Head, MAX_PREAMBLE_BYTES)? else {
@@ -202,7 +212,17 @@ impl ReopenHeader {
             recipe_shown,
             entry_share,
         };
-        Ok((head, sets, reports))
+        Ok(ReceiptHead {
+            header: head,
+            sets,
+            reports,
+        })
+    }
+
+    /// The header line, parsed: the source, the snapshot, every set and the recipe as
+    /// the save described them.
+    pub(super) fn json(&self) -> &Value {
+        &self.json
     }
 
     /// The sets the header lists, as many as [`ReopenHeader::set_count`], in the order

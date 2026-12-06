@@ -11,7 +11,7 @@ use super::super::ops::{Done, Worker};
 use super::super::state::{Judged, Origin, SetKind};
 use super::super::tables::Scores;
 use super::super::wire::Fault;
-use super::{Job, ReceiptReader, ReopenHeader};
+use super::{Job, ReceiptHead, ReceiptReader, ReopenHeader};
 
 // --- Reopening -------------------------------------------------------------------------
 
@@ -41,7 +41,11 @@ pub(super) struct Described {
 pub(crate) fn reopen(worker: &mut Worker<'_>, task: &ReopenTask) -> Result<Done, Fault> {
     let mut job = Job::start(worker, task);
     let mut reader = ReceiptReader::open(&mut job)?;
-    let (header, sets, reports) = ReopenHeader::read(&mut job, &mut reader)?;
+    let ReceiptHead {
+        header,
+        sets,
+        reports,
+    } = ReopenHeader::read(&mut job, &mut reader)?;
     let rows = header.read_rows(&mut job, reader, sets, reports)?;
     rows.into_sets(&mut job, &header)
 }

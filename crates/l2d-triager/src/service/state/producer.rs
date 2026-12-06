@@ -72,7 +72,7 @@ pub(crate) enum Producer {
     /// occurrence that passes `filter`, the clauses of every drill that made it.
     Occurrence {
         described: Value,
-        filter: Arc<super::project::Filter>,
+        filter: Arc<crate::service::project::Filter>,
     },
     /// A set reopened from a receipt: the producer as the receipt states it, and what
     /// kind of producer that was.
@@ -246,7 +246,7 @@ impl Producer {
             } => {
                 // The set keeps the exact query; a result shows at most this much of
                 // it and names the whole by its length and hash.
-                let (shown, clipped) = super::wire::display(query, MAX_QUERY_SHOWN_BYTES);
+                let (shown, clipped) = crate::service::wire::display(query, MAX_QUERY_SHOWN_BYTES);
                 json!({
                     "kind": "filter",
                     "version": 1,

@@ -3,7 +3,7 @@
 //! a text.
 
 /// Splunk's default major breakers (`segmenters.conf`), as single characters.
-pub(in crate::flow::query) fn is_major(c: char) -> bool {
+fn is_major(c: char) -> bool {
     c.is_whitespace()
         || matches!(
             c,
@@ -28,7 +28,7 @@ pub(in crate::flow::query) fn is_major(c: char) -> bool {
 }
 
 /// Splunk's default minor breakers.
-pub(in crate::flow::query) fn is_minor(c: char) -> bool {
+fn is_minor(c: char) -> bool {
     matches!(
         c,
         '/' | ':' | '=' | '@' | '.' | '-' | '$' | '#' | '%' | '\\' | '_'

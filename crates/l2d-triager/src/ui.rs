@@ -192,7 +192,11 @@ pub fn run(
     revision: Option<String>,
 ) -> Result<(), String> {
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
-        return Err("The workbench requires an interactive terminal on stdin and stdout (use ssh -t for a remote command).".into());
+        return Err(
+            "The workbench requires an interactive terminal on stdin and stdout (use \
+             ssh -t for a remote command)."
+                .into(),
+        );
     }
     let _guard = RawTerminal::capture().map_err(|e| e.to_string())?;
     enable_raw_mode().map_err(|e| e.to_string())?;

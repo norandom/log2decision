@@ -9,9 +9,12 @@ use ratatui::{
     widgets::{Paragraph, Row as TableRow, Table, Wrap},
 };
 
-use super::super::{Focus, Kind, Load, Mode, SYNTAXES, Workbench};
 use super::{ACCENT, CANCELLED, MUTED, WARN, block, grouped, plural, style};
 use super::{excerpt, safe};
+use crate::bench::Workbench;
+use crate::bench::frame::Load;
+use crate::bench::op::{Focus, Mode, SYNTAXES};
+use crate::bench::start::Kind;
 
 pub(super) fn search(frame: &mut Frame, bench: &Workbench, area: Rect) {
     let f = bench.frame();

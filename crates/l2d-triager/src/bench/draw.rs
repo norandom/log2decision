@@ -11,7 +11,8 @@ use ratatui::{
     widgets::{Block, Borders, Clear, Paragraph, Wrap},
 };
 
-use super::{Focus, Mode, Workbench};
+use super::Workbench;
+use super::op::{Focus, Mode};
 use crate::ui::layout::Panes;
 
 pub(super) use crate::ui::draw::{excerpt, safe};
@@ -136,7 +137,7 @@ pub(super) fn screen(frame: &mut Frame, bench: &mut Workbench) {
             excerpt,
             scroll,
         } => {
-            let lines = evidence_lines(bench, record, data, excerpt);
+            let lines = evidence_lines(record, data, excerpt);
             let dialog = dialog_area(area, 100, area.height.saturating_sub(2));
             frame.render_widget(Clear, dialog);
             frame.render_widget(

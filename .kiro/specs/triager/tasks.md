@@ -93,7 +93,7 @@ Use the [shared end-to-end cases](../../../docs/qualification/triager-e2e.md) to
     4. `ui::edit` treats Ctrl+H as Backspace and ignores other Ctrl and Alt chords. An SSH PTY sent `\b`, which was typed as `h`.
     5. **Cross-spec fix in `l2d-core`.** `parts::free_disk_bytes` had only a Windows implementation, so every snapshot open failed on Linux. It now uses `statvfs` through `libc`, which was already in `Cargo.lock`; the lock gains one dependency line and no package.
   - Tests:
-    - `tests/bench.rs` drives the workbench by keys in-process. A − B, the siblings, a search, a field drill, a time-bucket drill and an allocation give the handles, counts and ordered IDs of the same calls made as an MCP client.
+    - `tests/bench/` drives the workbench by keys in-process. A − B, the siblings, a search, a field drill, a time-bucket drill and an allocation give the handles, counts and ordered IDs of the same calls made as an MCP client.
     - Drawing at other sizes and resizing the panes makes no call. Between two overview reads the session counts only the second, and the work counters are equal.
     - Evidence and an excerpt cost one archive scan.
     - A receipt saved by keys reopens in a second server with the same IDs, and with an excerpt from the registered source.
@@ -262,7 +262,7 @@ Use the [shared end-to-end cases](../../../docs/qualification/triager-e2e.md) to
 - [ ] 3.5 Make two workbench interactions less surprising (added by the owner, 2026-11-27, from the round 3 review of 3.2).
   - Esc in an input (search, budget) while a job runs leaves the input first. A second Esc cancels the job. Today the first Esc cancels and the second leaves.
   - A values page that ends after the analyst moved on is kept for its view. Enter on the field then shows it without a second `triager_inspect` call. Today it is dropped and asked again.
-  - Test both in `tests/bench.rs` with a slow job of another client, as in 3.2. Show that the kept page makes no call, and that no typed text becomes a command.
+  - Test both in `tests/bench/` with a slow job of another client, as in 3.2. Show that the kept page makes no call, and that no typed text becomes a command.
   - _Depends: 3.2_
   - _Requirements: 5.1, 5.3, 6.3_
 

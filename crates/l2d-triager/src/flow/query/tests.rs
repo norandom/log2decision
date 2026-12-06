@@ -1,6 +1,5 @@
-use super::super::Record;
 use super::*;
-use crate::flow::{Occurrence, Recommendation};
+use crate::flow::{Occurrence, Recommendation, Record};
 use l2d_core::MemorySettings;
 
 fn budget() -> MemoryBudget {

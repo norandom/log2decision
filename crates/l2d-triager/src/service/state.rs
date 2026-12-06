@@ -9,10 +9,6 @@ use l2d_core::{ArchiveSummary, L2dError, ZipInputSettings};
 use super::membership::{State, States, Tally};
 use super::tables::{BLOCK_ROWS, Scores};
 use super::wire::Fault;
-// The children keep their paths `super::<module>::...` to the service's modules: these
-// imports make them resolve through this module.
-use super::{DisclosureProfile, allocate, facets, inspect, membership, ops, project};
-use super::{receipt, recommend, refine, wire};
 use crate::scope::Scope;
 
 mod jobs;

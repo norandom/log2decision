@@ -1,7 +1,10 @@
 //! What the service tests share: an archive written into a temporary directory, an
 //! independent oracle over its lines, a deterministic scorer, and a host around the
 //! service under test.
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "each test binary includes this module and uses only part of it"
+)]
 
 pub mod moves;
 
@@ -10,13 +13,13 @@ mod host;
 mod originals;
 mod scorer;
 
-#[allow(unused_imports)]
+#[allow(unused_imports, reason = "not every test binary uses every re-export")]
 pub use fixture::{auth_entries, write_archive};
-#[allow(unused_imports)]
+#[allow(unused_imports, reason = "not every test binary uses every re-export")]
 pub use host::{Host, HostOptions, budget, config, start};
-#[allow(unused_imports)]
+#[allow(unused_imports, reason = "not every test binary uses every re-export")]
 pub use originals::{Orig, ids, membership_line, occurrences, oracle, record_id, top_k};
-#[allow(unused_imports)]
+#[allow(unused_imports, reason = "not every test binary uses every re-export")]
 pub use scorer::{SumScorer, TestScorers, score_of};
 
 use std::collections::BTreeMap;

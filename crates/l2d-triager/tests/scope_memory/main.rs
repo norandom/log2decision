@@ -46,6 +46,7 @@ fn grew(bytes: usize) {
 // only bookkeeping beside it.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        // SAFETY: forwarded unchanged; the caller upholds the contract of `GlobalAlloc::alloc`.
         let pointer = unsafe { System.alloc(layout) };
         if !pointer.is_null() {
             grew(layout.size());
@@ -54,6 +55,7 @@ unsafe impl GlobalAlloc for Counting {
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        // SAFETY: forwarded unchanged; the caller upholds the contract of `alloc_zeroed`.
         let pointer = unsafe { System.alloc_zeroed(layout) };
         if !pointer.is_null() {
             grew(layout.size());
@@ -62,11 +64,13 @@ unsafe impl GlobalAlloc for Counting {
     }
 
     unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
+        // SAFETY: every block of this allocator came from `System` with the layout given here.
         unsafe { System.dealloc(pointer, layout) };
         CURRENT.fetch_sub(layout.size(), Ordering::Relaxed);
     }
 
     unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        // SAFETY: `pointer` came from `System` with `layout`; the caller keeps `new_size` valid.
         let moved = unsafe { System.realloc(pointer, layout, new_size) };
         if !moved.is_null() {
             if new_size >= layout.size() {
@@ -101,9 +105,16 @@ fn sqlite_now_and_peak() -> (u64, u64) {
 /// One measured run: what it gave, or that it was refused.
 #[derive(Debug, PartialEq, Eq, Clone)]
 enum Outcome {
-    /// The handle, the originals, the occurrences, the digest of the join, and whether
-    /// the index stayed on disk.
-    Completed(String, u64, u64, String, bool),
+    /// A run that gave a scope.
+    Completed {
+        handle: String,
+        originals: u64,
+        occurrences: u64,
+        /// The digest of the join.
+        join: String,
+        /// Whether the index stayed on disk.
+        on_disk: bool,
+    },
     Refused,
 }
 
@@ -111,9 +122,12 @@ impl Outcome {
     /// The originals, the occurrences and whether the index is on disk.
     fn sizes(&self) -> Option<(u64, u64, bool)> {
         match self {
-            Outcome::Completed(_, originals, occurrences, _, on_disk) => {
-                Some((*originals, *occurrences, *on_disk))
-            }
+            Outcome::Completed {
+                originals,
+                occurrences,
+                on_disk,
+                ..
+            } => Some((*originals, *occurrences, *on_disk)),
             Outcome::Refused => None,
         }
     }
@@ -121,7 +135,7 @@ impl Outcome {
     /// The handle and the digest of the join.
     fn join(&self) -> Option<(&str, &str)> {
         match self {
-            Outcome::Completed(handle, _, _, join, _) => Some((handle, join)),
+            Outcome::Completed { handle, join, .. } => Some((handle, join)),
             Outcome::Refused => None,
         }
     }
@@ -205,13 +219,13 @@ fn measured<'k>(
         assert_eq!(budget.held_bytes(), held);
         budget.hold(0);
         drop(summary);
-        Ok(Outcome::Completed(
-            scope.handle().to_string(),
-            scope.originals(),
-            scope.occurrences(),
-            format!("{:x}", digest.finalize()),
-            scope.index_on_disk(),
-        ))
+        Ok(Outcome::Completed {
+            handle: scope.handle().to_string(),
+            originals: scope.originals(),
+            occurrences: scope.occurrences(),
+            join: format!("{:x}", digest.finalize()),
+            on_disk: scope.index_on_disk(),
+        })
     });
     let elapsed = started.elapsed();
     let rust = (PEAK.load(Ordering::Relaxed).saturating_sub(rust_before)) as u64;
@@ -225,7 +239,12 @@ fn measured<'k>(
     let (outcome, detail) = match result {
         Ok(outcome) => {
             let detail = match &outcome {
-                Outcome::Completed(_, originals, occurrences, _, on_disk) => format!(
+                Outcome::Completed {
+                    originals,
+                    occurrences,
+                    on_disk,
+                    ..
+                } => format!(
                     "{originals} originals, {occurrences} occurrences, index {}",
                     if *on_disk { "on disk" } else { "in memory" }
                 ),
@@ -292,7 +311,14 @@ fn ladder(
                     work: dir.join(format!("work-{}", outcomes.len())),
                 };
                 let outcome = one(&run);
-                if let Outcome::Completed(handle, originals, occurrences, join, _) = &outcome {
+                if let Outcome::Completed {
+                    handle,
+                    originals,
+                    occurrences,
+                    join,
+                    ..
+                } = &outcome
+                {
                     let found = (handle.clone(), *originals, *occurrences, join.clone());
                     match &expected {
                         None => expected = Some(found),
@@ -313,7 +339,7 @@ fn ladder(
         "{shape}: the smallest limit is refused"
     );
     assert!(
-        matches!(outcomes.last(), Some((_, _, Outcome::Completed(..)))),
+        matches!(outcomes.last(), Some((_, _, Outcome::Completed { .. }))),
         "{shape}: the largest limit completes"
     );
     outcomes

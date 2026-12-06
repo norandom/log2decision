@@ -8,22 +8,22 @@ use super::super::wire::Fault;
 
 /// What a job does, with every handle resolved before it was scheduled.
 pub(crate) enum Task {
-    Open(super::ops::OpenTask),
-    Select(super::ops::SelectTask),
-    Compose(super::ops::ComposeTask),
-    Evidence(super::inspect::EvidenceTask),
-    Refine(super::refine::RefineTask),
-    Recommend(super::recommend::RecommendTask),
-    Allocate(super::allocate::AllocateTask),
-    Save(super::receipt::SaveTask),
-    Reopen(super::receipt::ReopenTask),
+    Open(crate::service::ops::OpenTask),
+    Select(crate::service::ops::SelectTask),
+    Compose(crate::service::ops::ComposeTask),
+    Evidence(crate::service::inspect::EvidenceTask),
+    Refine(crate::service::refine::RefineTask),
+    Recommend(crate::service::recommend::RecommendTask),
+    Allocate(crate::service::allocate::AllocateTask),
+    Save(crate::service::receipt::SaveTask),
+    Reopen(crate::service::receipt::ReopenTask),
     /// An occurrence projection: with an open of its source, or a re-scan. The new
     /// tasks are boxed so that a job's record, which keeps its task, stays the size it was.
-    Project(Box<super::project::ProjectTask>),
+    Project(Box<crate::service::project::ProjectTask>),
     /// The fields or the histogram of a population.
-    Facets(Box<super::facets::FacetTask>),
+    Facets(Box<crate::service::facets::FacetTask>),
     /// A drill into a field value or a time bucket.
-    Drill(Box<super::facets::DrillTask>),
+    Drill(Box<crate::service::facets::DrillTask>),
 }
 
 impl Task {
@@ -204,7 +204,7 @@ impl Jobs {
             }
         }
         self.next += 1;
-        let id = super::wire::handle("job", project, &[&self.next.to_string()]);
+        let id = crate::service::wire::handle("job", project, &[&self.next.to_string()]);
         if let Some((key, digest)) = &key {
             self.keys.insert(key.clone(), (digest.clone(), id.clone()));
         }

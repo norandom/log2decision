@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use super::{
     Line, MAX_BINDINGS, MAX_REQUEST_BYTES, MAX_REQUEST_VALUES, read_line, too_many_values,
 };
-use crate::service::Service;
+use crate::service::{Reply, Service};
 
 fn invalid(detail: String) -> L2dError {
     L2dError::InvalidInput { detail }
@@ -75,7 +75,7 @@ pub fn run_requests_bound(
 
 /// The reply of a call, or, when it returned a running job, the job's committed
 /// result or its error once it has ended.
-pub fn settle(service: &Service, reply: crate::service::Reply) -> crate::service::Reply {
+pub fn settle(service: &Service, reply: Reply) -> Reply {
     let payload: Value = match serde_json::from_str(&reply.json) {
         Ok(payload) if !reply.is_error => payload,
         _ => return reply,
@@ -95,13 +95,13 @@ pub fn settle(service: &Service, reply: crate::service::Reply) -> crate::service
         let value: Value = serde_json::from_str(&status.json).unwrap_or_default();
         match value["status"].as_str() {
             Some("completed") => {
-                return crate::service::Reply {
+                return Reply {
                     json: value["result"].to_string(),
                     is_error: false,
                 };
             }
             Some("failed" | "cancelled" | "interrupted") => {
-                return crate::service::Reply {
+                return Reply {
                     json: json!({"v": 1, "status": "error", "error": value["error"].clone()})
                         .to_string(),
                     is_error: true,

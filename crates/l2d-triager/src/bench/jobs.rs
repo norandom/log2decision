@@ -5,7 +5,10 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value, json};
 
-use super::{Kind, Load, Mode, Op, PAGE_ROWS, Pending, REGION_SETS, VALUE_ROWS, Workbench, fault};
+use super::frame::Load;
+use super::op::{Mode, Op, Pending};
+use super::start::Kind;
+use super::{PAGE_ROWS, REGION_SETS, VALUE_ROWS, Workbench, fault};
 
 impl Workbench {
     fn request(&self, op: &Op) -> (&'static str, Value) {

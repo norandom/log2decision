@@ -63,7 +63,7 @@ impl RetainedRows {
                 commit: None,
             });
         }
-        let origin = &header.json["snapshot"];
+        let origin = &header.json()["snapshot"];
         let retained = Retained {
             receipt: task.receipt.clone(),
             origin: origin["handle"].as_str().unwrap_or_default().to_string(),
@@ -71,7 +71,7 @@ impl RetainedRows {
             origin_occurrences: origin["occurrences"].as_u64().unwrap_or(0),
             attached: attached.as_ref().map(|source| source.named.clone()),
         };
-        let max_record_bytes = header.json["source"]["max_record_bytes"]
+        let max_record_bytes = header.json()["source"]["max_record_bytes"]
             .as_u64()
             .unwrap_or(ZipInputSettings::default().max_record_bytes);
         let mut snapshot = Snapshot {
@@ -114,7 +114,7 @@ impl RetainedRows {
                 })
                 .collect();
             for (set, handle) in sets.iter().zip(&handles) {
-                let name = header.json["named"]
+                let name = header.json()["named"]
                     .as_object()
                     .and_then(|named| named.iter().find(|(_, saved)| **saved == json!(set.handle)))
                     .map(|(name, _)| json!(name));
@@ -132,7 +132,7 @@ impl RetainedRows {
                 .set("output", rows)
                 .set("tables_on_disk", on_disk)
                 .set("index_on_disk", snapshot.scope.index_on_disk());
-            let mut source_block = header.json["source"].clone();
+            let mut source_block = header.json()["source"].clone();
             let capabilities = match attached {
                 Some(source) => {
                     source_block["attached"] = json!({
@@ -175,13 +175,13 @@ impl RetainedRows {
                 "snapshot": snapshot.handle,
                 "revision": snapshot.scope.binding().relation,
                 "receipt": task.receipt,
-                "kind": header.json["kind"],
+                "kind": header.json()["kind"],
                 "set": reopened,
-                "saved_as": header.json["saved"]["handle"],
+                "saved_as": header.json()["saved"]["handle"],
                 "sets": listed_sets,
                 "source": source_block,
                 "counts": {"distinct_originals": rows, "occurrences": total_occurrences},
-                "retained": header.json["retained"],
+                "retained": header.json()["retained"],
                 "origin": {
                     "snapshot": origin["handle"],
                     "revision": origin["revision"],
@@ -190,14 +190,14 @@ impl RetainedRows {
                     "completeness": origin["completeness"],
                 },
                 "completeness": {"complete": complete, "retained_from_receipt": true},
-                "lineage": header.json["lineage"],
+                "lineage": header.json()["lineage"],
                 "content_sha256": content_sha256_of,
-                "contains": header.json["contains"],
-                "excludes": header.json["excludes"],
+                "contains": header.json()["contains"],
+                "excludes": header.json()["excludes"],
                 "recipe": {
-                    "replayable": header.json["recipe"]["replayable"],
-                    "reason": header.json["recipe"]["reason"],
-                    "steps": header.json["recipe"]["steps"],
+                    "replayable": header.json()["recipe"]["replayable"],
+                    "reason": header.json()["recipe"]["reason"],
+                    "steps": header.json()["recipe"]["steps"],
                     "calls": if recipe_shown.is_empty() { Value::Null } else { json!(recipe_shown) },
                     "listed": !recipe_shown.is_empty(),
                     "replay": "l2d mcp --replay RECEIPT runs it against the registered source",
@@ -240,7 +240,7 @@ impl RetainedRows {
                 let handle = handles[index].clone();
                 let allocation = if set.kind == SetKind::Final {
                     Some(Arc::new(rebuild_allocation(
-                        &header.json["allocation"],
+                        &header.json()["allocation"],
                         &inputs,
                         std::mem::take(&mut slots),
                         slot_count,

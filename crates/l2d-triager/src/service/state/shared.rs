@@ -67,26 +67,26 @@ impl Activity {
 /// local analyst or a local model; to a hosted development client only of a source
 /// the host declared a public fixture, and within what is `left` of the allowance.
 pub(crate) fn disclosable(
-    profile: super::DisclosureProfile,
+    profile: crate::service::DisclosureProfile,
     public_fixture: bool,
     left: u64,
     bytes: u64,
 ) -> Result<(), Fault> {
     match profile {
-        super::DisclosureProfile::PrivateLocal => Ok(()),
-        super::DisclosureProfile::PublicDevelopment if !public_fixture => Err(Fault::new(
+        crate::service::DisclosureProfile::PrivateLocal => Ok(()),
+        crate::service::DisclosureProfile::PublicDevelopment if !public_fixture => Err(Fault::new(
             "disclosure_refused",
             "the host runs the public-development profile and this source is not declared \
              a public fixture; nothing of its text is shown or issued",
         )),
-        super::DisclosureProfile::PublicDevelopment if bytes > left => Err(Fault::new(
+        crate::service::DisclosureProfile::PublicDevelopment if bytes > left => Err(Fault::new(
             "disclosure_refused",
             format!(
                 "this would show {bytes} bytes of evidence and the allowance of this session \
                  has {left} left; counts, handles and memberships stay available"
             ),
         )),
-        super::DisclosureProfile::PublicDevelopment => Ok(()),
+        crate::service::DisclosureProfile::PublicDevelopment => Ok(()),
     }
 }
 
@@ -133,8 +133,8 @@ impl Shared {
     /// The evidence bytes this session may still disclose; `None` without a limit.
     pub fn remaining_evidence(&self) -> Option<u64> {
         match self.config.profile {
-            super::DisclosureProfile::PrivateLocal => None,
-            super::DisclosureProfile::PublicDevelopment => Some(
+            crate::service::DisclosureProfile::PrivateLocal => None,
+            crate::service::DisclosureProfile::PublicDevelopment => Some(
                 *self
                     .allowance
                     .lock()
@@ -162,7 +162,7 @@ impl Shared {
             .lock()
             .unwrap_or_else(|held| held.into_inner());
         disclosable(self.config.profile, snapshot.public, *left, bytes)?;
-        if self.config.profile == super::DisclosureProfile::PublicDevelopment {
+        if self.config.profile == crate::service::DisclosureProfile::PublicDevelopment {
             *left -= bytes;
         }
         self.activity

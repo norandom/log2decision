@@ -10,9 +10,9 @@ use ratatui::{
     widgets::{Paragraph, Row, Table, Wrap},
 };
 
-use super::super::{App, REGIONS};
 use super::{ACCENT, MUTED, block, excerpt, scope, score_labels, style};
 use crate::flow::{Recommendation, Region};
+use crate::ui::{App, REGIONS};
 
 pub(super) fn fields(frame: &mut Frame, app: &App, area: Rect) {
     let view = app.flow.view();

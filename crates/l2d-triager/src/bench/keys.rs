@@ -4,7 +4,10 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use serde_json::{Map, Value, json};
 
-use super::{Action, Kind, Load, Mode, Op, SYNTAXES, Workbench};
+use super::Workbench;
+use super::frame::Load;
+use super::op::{Action, Mode, Op, SYNTAXES};
+use super::start::Kind;
 
 impl Workbench {
     /// The region of the named sets in `states` as a child view of the active one.

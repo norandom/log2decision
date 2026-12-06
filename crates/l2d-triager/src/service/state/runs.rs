@@ -37,7 +37,7 @@ impl Drop for Refinement {
 pub(crate) const OUTCOMES: [(&str, u8); 3] = [
     ("recommend", State::In as u8),
     ("pass", State::Out as u8),
-    ("abstain", super::membership::ABSTAINED),
+    ("abstain", crate::service::membership::ABSTAINED),
 ];
 
 /// One judgment of a submission: an issued record, its outcome and the reason given.

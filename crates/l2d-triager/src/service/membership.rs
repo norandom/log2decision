@@ -9,8 +9,6 @@ use serde_json::{Value, json};
 
 use super::tables::{BLOCK_ROWS, SetDir, Table};
 use super::wire::share;
-// `expr` keeps its paths `super::wire::...`: this import makes them resolve here.
-use super::wire;
 
 mod expr;
 

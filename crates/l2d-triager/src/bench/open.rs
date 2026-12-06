@@ -8,7 +8,10 @@ use std::time::Instant;
 
 use serde_json::{Map, Value, json};
 
-use super::{Focus, Frame, Load, Mode, Op, Start, Trace, Workbench, payload};
+use super::frame::{Frame, Load};
+use super::op::{Focus, Mode, Op, Trace};
+use super::start::Start;
+use super::{Workbench, payload};
 use crate::service::Service;
 use crate::ui::layout::Panes;
 

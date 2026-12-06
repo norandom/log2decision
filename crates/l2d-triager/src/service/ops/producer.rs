@@ -40,12 +40,14 @@ pub(crate) struct SelectTask {
     pub producer: SelectProducer,
 }
 
+/// A selection's producer made ready to run: a loaded scorer, a compiled matcher or a membership.
 pub(super) enum Ready {
     Score(Box<dyn FrozenScorer>),
     Filter(regex::Regex),
     Membership,
 }
 
+/// Makes the task's producer ready; returns it, its record for the set and the bytes it holds.
 pub(super) fn ready_producer(
     worker: &mut Worker<'_>,
     snapshot: &Snapshot,

@@ -1,3 +1,6 @@
+//! Drawing the terminal browser's screen, and the escaping of source text that the
+//! workbench shares.
+
 use std::fmt::Write as _;
 
 use ratatui::{
