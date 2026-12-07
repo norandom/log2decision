@@ -2,6 +2,7 @@
 
 pub mod bench;
 mod extsort;
+mod field_text;
 pub mod flow;
 pub mod input;
 pub mod mcp;

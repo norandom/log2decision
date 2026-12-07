@@ -3,16 +3,16 @@
 //! `_raw`, `rex` captures, Splunk's breaker classes and wildcard matching.
 use std::{borrow::Cow, cmp::Ordering, collections::HashMap};
 
+use crate::field_text::{kv_value, parse_iso};
 use crate::flow::{Occurrence, Record};
 
 mod text;
 mod time;
 
-pub(crate) use text::kv_value;
+pub(super) use crate::field_text::parse_number;
 pub(super) use text::{
     PUNCT_BYTES, Piece, glob_full, like, literal_text, punct, term_in, wildcard,
 };
-pub(crate) use time::parse_iso;
 pub(super) use time::parse_time_modifier;
 
 /// One original as a pipeline stage sees it. `group` is set when a stage
@@ -65,15 +65,6 @@ impl<'a> Value<'a> {
             Self::Null => None,
         }
     }
-}
-
-pub(crate) fn parse_number(text: &str) -> Option<f64> {
-    let text = text.trim();
-    let first = text.chars().next()?;
-    if !(first.is_ascii_digit() || matches!(first, '-' | '+' | '.')) {
-        return None;
-    }
-    text.parse::<f64>().ok().filter(|n| n.is_finite())
 }
 
 pub(super) fn format_number(n: f64) -> String {

@@ -16,7 +16,7 @@
 //! thread that owns the [`MemoryBudget`](l2d_core::MemoryBudget); a call waits for its
 //! job for the host's inline wait and otherwise returns the job. Reads of committed
 //! artifacts run on the calling thread within [`ADAPTER_FIXED_BYTES`], which the service holds in the
-//! budget for its whole life: one request of at most [`crate::mcp::MAX_REQUEST_BYTES`]
+//! budget for its whole life: one request of at most [`MAX_REQUEST_BYTES`]
 //! and its parsed form, one response and its copies on the way out, at most
 //! [`MAX_ROWS`] rows of a page, and the table of at most 64 jobs with their results.
 //! What a committed artifact keeps is held in the budget from its commit on.
@@ -119,7 +119,8 @@ pub use host::{
 };
 pub use tables::TablePlacement;
 pub use wire::{
-    DEFAULT_ROWS, MAX_EXCERPT_BYTES, MAX_MESSAGE_BYTES, MAX_RESULT_BYTES, MAX_ROWS, transport_bytes,
+    DEFAULT_ROWS, MAX_EXCERPT_BYTES, MAX_MESSAGE_BYTES, MAX_REQUEST_BYTES, MAX_RESULT_BYTES,
+    MAX_ROWS, reply_error, transport_bytes,
 };
 
 use args::{Args, canonical_fields};

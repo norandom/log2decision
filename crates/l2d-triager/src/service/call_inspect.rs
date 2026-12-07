@@ -185,7 +185,7 @@ impl Service {
                 let shared = self.shared.clone();
                 let snapshot = task.population.snapshot().clone();
                 self.start_job_when("triager_inspect", Task::Evidence(task), key, || {
-                    inspect::excerpt_limit(&shared, &snapshot).map(|_| ())
+                    shared.excerpt_limit(&snapshot).map(|_| ())
                 })
             }
             _ => Err(Fault::invalid(

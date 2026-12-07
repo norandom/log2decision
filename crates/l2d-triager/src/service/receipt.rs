@@ -103,7 +103,7 @@ const MAX_ROW_BYTES: usize = 512;
 pub(crate) const MAX_JUDGED: u64 = 64 * 100;
 const MAX_JUDGED_LINE_BYTES: usize = 8 * 1024;
 /// A recipe step is a request line `l2d mcp --requests` takes.
-const MAX_STEP_BYTES: usize = crate::mcp::MAX_REQUEST_BYTES;
+const MAX_STEP_BYTES: usize = super::wire::MAX_REQUEST_BYTES;
 /// The most recipe bytes a reopen result lists; a longer recipe is replayed with
 /// `l2d mcp --replay`.
 const RECIPE_SHOWN_BYTES: usize = 8 * 1024;

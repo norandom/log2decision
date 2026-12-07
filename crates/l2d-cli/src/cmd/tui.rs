@@ -5,7 +5,7 @@ use l2d_core::L2dError;
 use l2d_triager::bench::{self, Start, Workbench};
 use l2d_triager::flow::{CProducer, Counts, Search, SearchKind, Step, Workflow};
 use l2d_triager::input::{self, PolicyMembership};
-use l2d_triager::{mcp, session, ui};
+use l2d_triager::{mcp, service, session, ui};
 use serde_json::{Value, json};
 use std::io::Write as _;
 use std::path::PathBuf;
@@ -126,13 +126,10 @@ fn run_workbench(context: &Context, args: &TuiArgs) -> Result<(), L2dError> {
             );
             let value: Value = serde_json::from_str(&reply.json).unwrap_or_default();
             if reply.is_error {
-                return Err(L2dError::Refused {
-                    reason: format!(
-                        "reopening the receipt failed: {} ({})",
-                        value["error"]["message"].as_str().unwrap_or(""),
-                        value["error"]["code"].as_str().unwrap_or("error")
-                    ),
-                });
+                return Err(service::reply_error(
+                    &value,
+                    "reopening the receipt failed: ",
+                ));
             }
             Start::from_reopened(&value).map_err(invalid)?
         }

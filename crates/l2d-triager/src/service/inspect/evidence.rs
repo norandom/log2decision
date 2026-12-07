@@ -1,14 +1,11 @@
 //! The evidence of one record: the result, the disclosure checked before an excerpt,
 //! and the excerpt read from the source.
 
-use std::sync::atomic::Ordering;
-
 use serde_json::{Map, Value, json};
 
-use super::super::DisclosureProfile;
 use super::super::ops::{SCAN_FIXED_BYTES, Worker, rows_of, scan};
-use super::super::state::{Population, Shared, Snapshot};
-use super::super::wire::{self, Fault, MAX_EXCERPT_BYTES, PAYLOAD_TRANSPORT_BYTES, applied_limits};
+use super::super::state::{Population, Shared};
+use super::super::wire::{self, Fault, PAYLOAD_TRANSPORT_BYTES, applied_limits};
 use super::{EvidenceTask, dependencies, explain, head, locator, warm_cost};
 
 /// The most an excerpt adds to a tool result in both its forms: 1,024 bytes of text
@@ -182,27 +179,6 @@ pub(crate) fn evidence(
     Ok(payload)
 }
 
-/// Checks, before anything is read, that this session may be shown an excerpt of the
-/// snapshot, and returns the most bytes it may be shown.
-pub(crate) fn excerpt_limit(shared: &Shared, snapshot: &Snapshot) -> Result<usize, Fault> {
-    match shared.config.profile {
-        DisclosureProfile::PrivateLocal => Ok(MAX_EXCERPT_BYTES),
-        DisclosureProfile::PublicDevelopment if !snapshot.public => Err(Fault::new(
-            "disclosure_refused",
-            "the host runs the public-development profile and this source is not declared \
-             a public fixture; no excerpt of it is shown",
-        )),
-        DisclosureProfile::PublicDevelopment => match shared.remaining_evidence() {
-            Some(0) | None => Err(Fault::new(
-                "disclosure_refused",
-                "the evidence allowance of this session is used up; counts, handles and \
-                 memberships stay available",
-            )),
-            Some(left) => Ok(MAX_EXCERPT_BYTES.min(usize::try_from(left).unwrap_or(usize::MAX))),
-        },
-    }
-}
-
 /// Reads the excerpt of the record of `task` from the source and returns its
 /// evidence: one admitted read of the source, ended at the record.
 pub(crate) fn evidence_with_excerpt(
@@ -211,7 +187,7 @@ pub(crate) fn evidence_with_excerpt(
 ) -> Result<String, Fault> {
     let shared = worker.shared;
     let snapshot = task.population.snapshot().clone();
-    let limit = excerpt_limit(shared, &snapshot)?;
+    let limit = shared.excerpt_limit(&snapshot)?;
     let position = snapshot.scope.row(task.row)?.id.0;
     worker.budget.hold(worker.base);
     worker.budget.require_whole(
@@ -236,23 +212,17 @@ pub(crate) fn evidence_with_excerpt(
     });
     worker.budget.hold(worker.base);
     ended?;
-    let (text, clipped, source_bytes) = found.ok_or_else(|| {
+    let (mut text, mut clipped, source_bytes) = found.ok_or_else(|| {
         Fault::refused(
             "the record was not found when its source was read again; the source no \
              longer reads as the snapshot bound it, open it again",
         )
     })?;
-    if shared.config.profile == DisclosureProfile::PublicDevelopment {
-        let mut left = shared
-            .allowance
-            .lock()
-            .unwrap_or_else(|held| held.into_inner());
-        *left = left.saturating_sub(text.len() as u64);
+    let shown = shared.disclose_excerpt(&snapshot, &text)?;
+    if shown < text.len() {
+        text.truncate(shown);
+        clipped = true;
     }
-    shared
-        .activity
-        .evidence_bytes
-        .fetch_add(text.len() as u64, Ordering::Relaxed);
     let report = shared.usage.report();
     let excerpt = Excerpt {
         text,

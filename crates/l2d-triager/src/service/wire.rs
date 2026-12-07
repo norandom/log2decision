@@ -7,6 +7,8 @@ use sha2::{Digest, Sha256};
 
 /// The version every request carries and every result states.
 pub const VERSION: u64 = 1;
+/// The most bytes of one message on the input, its line end not counted.
+pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 /// Rows of a page when the request names no limit.
 pub const DEFAULT_ROWS: usize = 25;
 /// The most rows of a page.
@@ -161,20 +163,42 @@ impl From<L2dError> for Fault {
 
 impl From<Fault> for L2dError {
     fn from(fault: Fault) -> Self {
-        match fault.code {
-            "invalid_arguments" | "unsupported_version" | "unsupported_operation" => {
-                L2dError::InvalidInput {
-                    detail: fault.message,
-                }
-            }
-            "runtime_failure" => L2dError::Runtime {
-                detail: fault.message,
-            },
-            _ => L2dError::Refused {
-                reason: format!("{}: {}", fault.code, fault.message),
-            },
-        }
+        fault_error(fault.code, &fault.message, "")
     }
+}
+
+/// The error a command ends with when a call failed with the fault `code`: invalid
+/// arguments and an unsupported version or operation are invalid input, a runtime
+/// failure is one, and every other code is a refusal that names it. `context`, where
+/// the call was made, comes before the message.
+fn fault_error(code: &str, message: &str, context: &str) -> L2dError {
+    match code {
+        "invalid_arguments" | "unsupported_version" | "unsupported_operation" => {
+            L2dError::InvalidInput {
+                detail: format!("{context}{message}"),
+            }
+        }
+        "runtime_failure" => L2dError::Runtime {
+            detail: format!("{context}{message}"),
+        },
+        _ => L2dError::Refused {
+            reason: format!("{context}{code}: {message}"),
+        },
+    }
+}
+
+/// The error a command ends with when a call of the service failed: `payload` is the
+/// call's error result (`{"error": {"code", "message"}}`), and `context`, where the call
+/// was made, comes before its message. The error kind, and so the exit code, follows
+/// the fault code as for every fault the service turns into an error; a payload
+/// without a code is a refusal.
+pub fn reply_error(payload: &Value, context: &str) -> L2dError {
+    let error = &payload["error"];
+    fault_error(
+        error["code"].as_str().unwrap_or("error"),
+        error["message"].as_str().unwrap_or(""),
+        context,
+    )
 }
 
 /// `text` cut to at most `limit` bytes on a character boundary, and whether it was cut.

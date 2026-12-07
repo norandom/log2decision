@@ -33,9 +33,7 @@ mod records;
 
 use explain::explain;
 
-pub(crate) use evidence::{
-    EXCERPT_TRANSPORT_BYTES, evidence, evidence_with_excerpt, excerpt_limit,
-};
+pub(crate) use evidence::{EXCERPT_TRANSPORT_BYTES, evidence, evidence_with_excerpt};
 pub(crate) use explain::{EVIDENCE_DEFAULT, EVIDENCE_FIELDS, EvidenceTask, find_record};
 pub(crate) use overview::{overview, regions};
 pub(crate) use records::{FINAL_FIELDS, RECORD_FIELDS, RecordsRequest, final_records, records};

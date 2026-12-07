@@ -2,8 +2,9 @@
 #
 # Dependency direction between crates is fixed (design.md, "Architecture Integration"):
 #   l2d-core -> l2d-baseline, l2d-encoder, l2d-store -> l2d-train, l2d-decide
-#            -> l2d-assess -> l2d-eval -> l2d-cli
-# A crate imports only from crates earlier in this order.
+#            -> l2d-assess -> l2d-eval, l2d-triager -> l2d-cli
+# A crate imports only from crates earlier in this order. `l2d-triager` (its own spec,
+# `.kiro/specs/triager/`) imports `l2d-core`, `l2d-store` and `l2d-decide`.
 #
 # Build output must stay off the repository. Set CARGO_TARGET_DIR (reference host:
 # D:\BuildArtifacts\cargo-target) before building. The path is deliberately not hard-coded

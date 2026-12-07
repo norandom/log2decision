@@ -2,7 +2,7 @@
 //! or a field value.
 
 use super::{TIME_INVALID, TIME_MISSING, TimeFormat};
-use crate::flow::query::field::parse_iso;
+use crate::field_text::parse_iso;
 
 // --- Times ------------------------------------------------------------------------------
 

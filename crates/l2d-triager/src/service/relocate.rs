@@ -298,7 +298,7 @@ mod tests {
             assert!(short_of_memory(&Fault::refused(message)), "{message}");
         }
         assert!(!short_of_memory(&Fault::new(
-            "cancelled",
+            super::super::wire::CANCELLED,
             "the memory limit was not the reason"
         )));
     }

@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use super::{
     Line, MAX_BINDINGS, MAX_REQUEST_BYTES, MAX_REQUEST_VALUES, read_line, too_many_values,
 };
-use crate::service::{Reply, Service};
+use crate::service::{Reply, Service, reply_error};
 
 fn invalid(detail: String) -> L2dError {
     L2dError::InvalidInput { detail }
@@ -220,25 +220,7 @@ fn run_calls(
         if reply.is_error {
             writeln!(output, "{{\"tool\":\"{tool}\",\"error\":{}}}", reply.json).map_err(failed)?;
             let payload: Value = serde_json::from_str(&reply.json).unwrap_or_default();
-            let message = payload["error"]["message"]
-                .as_str()
-                .unwrap_or("")
-                .to_string();
-            return Err(match payload["error"]["code"].as_str() {
-                Some("invalid_arguments" | "unsupported_version" | "unsupported_operation") => {
-                    invalid(format!("line {number}, `{tool}`: {message}"))
-                }
-                Some("runtime_failure") => L2dError::Runtime {
-                    detail: format!("line {number}, `{tool}`: {message}"),
-                },
-                code => L2dError::Refused {
-                    reason: format!(
-                        "line {number}, `{tool}`: {} ({})",
-                        message,
-                        code.unwrap_or("error")
-                    ),
-                },
-            });
+            return Err(reply_error(&payload, &format!("line {number}, `{tool}`: ")));
         }
         if !binds.is_empty() {
             let payload: Value = serde_json::from_str(&reply.json).unwrap_or_default();

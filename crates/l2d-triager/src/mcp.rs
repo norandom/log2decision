@@ -32,14 +32,13 @@ use crate::service::{MAX_RESULT_BYTES, Service};
 
 mod recipe;
 
+pub use crate::service::MAX_REQUEST_BYTES;
 pub use recipe::{run_recipe, run_requests, run_requests_bound, settle};
 
 /// The MCP revision this server speaks.
 pub const PROTOCOL_VERSION: &str = "2025-11-25";
 /// Earlier revisions whose tools-only stdio exchange is the same.
 const ALSO_SPOKEN: [&str; 1] = ["2025-06-18"];
-/// The most bytes of one message on the input, its line end not counted.
-pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 /// The most bytes of a request ID that is echoed.
 const MAX_ID_BYTES: usize = 128;
 /// The most JSON values one message may hold, counted before it is parsed. A parsed

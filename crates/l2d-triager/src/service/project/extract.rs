@@ -16,7 +16,7 @@ use super::{
     SPOOL_BUFFER_BYTES, Spec, TIME_MISSING, TimeFormat, TimeFrom, TimeSpec, VALUE_INVALID,
     VALUE_MISSING, VALUE_OVERFLOW, dictionary_bytes, leading_time, value_time,
 };
-use crate::flow::query::field::kv_value;
+use crate::field_text::{kv_value, parse_number};
 
 // --- Building a projection --------------------------------------------------------------
 
@@ -81,7 +81,7 @@ impl Interner {
         let numeric = self
             .order
             .iter()
-            .map(|value| crate::flow::query::field::parse_number(value).is_some())
+            .map(|value| parse_number(value).is_some())
             .collect();
         Dictionary {
             values: self.order,

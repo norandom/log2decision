@@ -16,7 +16,7 @@
 //! - `source`: the archive entry it was read from, always;
 //! - each declared field: the value of Splunk-style automatic `key=value` extraction
 //!   from the record's text (`from: "kv"`, the semantics of the terminal search,
-//!   `flow::query::field::kv_value`), or the first capture group of a regular
+//!   `field_text::kv_value`), or the first capture group of a regular
 //!   expression over the entry path (`from: "entry"`);
 //! - the declared timestamp: the record's leading ISO 8601 timestamp (`from: "text"`),
 //!   the value of a `key=value` field (`from: "kv"`) or a capture of the entry path

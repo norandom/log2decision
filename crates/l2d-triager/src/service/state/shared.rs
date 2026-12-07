@@ -2,13 +2,13 @@
 //! the jobs, the work counters and the disclosure allowance.
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Condvar, Mutex, RwLock};
+use std::sync::{Condvar, Mutex, MutexGuard, RwLock};
 
 use l2d_core::memory::MemoryUsage;
 use serde_json::{Value, json};
 
-use super::super::HostConfig;
-use super::super::wire::{Fault, VERSION};
+use super::super::wire::{Fault, MAX_EXCERPT_BYTES, VERSION, clip};
+use super::super::{DisclosureProfile, HostConfig};
 use super::{Job, JobState, Jobs, Registry, Snapshot};
 
 /// Counters over the life of the server: what a replay must leave unchanged.
@@ -63,30 +63,69 @@ impl Activity {
     }
 }
 
-/// Whether `bytes` of text of a source may be shown under `profile`: always to the
-/// local analyst or a local model; to a hosted development client only of a source
-/// the host declared a public fixture, and within what is `left` of the allowance.
+/// What a session may be shown of the text of a source.
+enum Room {
+    /// The local analyst or a local model: everything.
+    Unlimited,
+    /// A hosted development client, and a source the host did not declare a public
+    /// fixture: nothing.
+    Private,
+    /// A hosted development client, and a public fixture: what is left of the allowance.
+    Left(u64),
+}
+
+/// What `profile` lets a session be shown of a source: always everything to the local
+/// analyst or a local model; to a hosted development client only of a source the host
+/// declared a public fixture, and within what is `left` of the allowance.
+fn room(profile: DisclosureProfile, public_fixture: bool, left: u64) -> Room {
+    match profile {
+        DisclosureProfile::PrivateLocal => Room::Unlimited,
+        DisclosureProfile::PublicDevelopment if !public_fixture => Room::Private,
+        DisclosureProfile::PublicDevelopment => Room::Left(left),
+    }
+}
+
+/// Whether `bytes` of text of a source may be shown under `profile` (see [`room`]).
 pub(crate) fn disclosable(
-    profile: crate::service::DisclosureProfile,
+    profile: DisclosureProfile,
     public_fixture: bool,
     left: u64,
     bytes: u64,
 ) -> Result<(), Fault> {
-    match profile {
-        crate::service::DisclosureProfile::PrivateLocal => Ok(()),
-        crate::service::DisclosureProfile::PublicDevelopment if !public_fixture => Err(Fault::new(
+    match room(profile, public_fixture, left) {
+        Room::Unlimited => Ok(()),
+        Room::Private => Err(Fault::new(
             "disclosure_refused",
             "the host runs the public-development profile and this source is not declared \
              a public fixture; nothing of its text is shown or issued",
         )),
-        crate::service::DisclosureProfile::PublicDevelopment if bytes > left => Err(Fault::new(
+        Room::Left(left) if bytes > left => Err(Fault::new(
             "disclosure_refused",
             format!(
                 "this would show {bytes} bytes of evidence and the allowance of this session \
                  has {left} left; counts, handles and memberships stay available"
             ),
         )),
-        crate::service::DisclosureProfile::PublicDevelopment => Ok(()),
+        Room::Left(_) => Ok(()),
+    }
+}
+
+/// The most bytes of an excerpt `room` admits, at most `most`: an excerpt is clipped
+/// to what is left rather than refused, and refused when nothing is left.
+fn excerpt_room(room: Room, most: usize) -> Result<usize, Fault> {
+    match room {
+        Room::Unlimited => Ok(most),
+        Room::Private => Err(Fault::new(
+            "disclosure_refused",
+            "the host runs the public-development profile and this source is not declared \
+             a public fixture; no excerpt of it is shown",
+        )),
+        Room::Left(0) => Err(Fault::new(
+            "disclosure_refused",
+            "the evidence allowance of this session is used up; counts, handles and \
+             memberships stay available",
+        )),
+        Room::Left(left) => Ok(most.min(usize::try_from(left).unwrap_or(usize::MAX))),
     }
 }
 
@@ -133,14 +172,27 @@ impl Shared {
     /// The evidence bytes this session may still disclose; `None` without a limit.
     pub fn remaining_evidence(&self) -> Option<u64> {
         match self.config.profile {
-            crate::service::DisclosureProfile::PrivateLocal => None,
-            crate::service::DisclosureProfile::PublicDevelopment => Some(
-                *self
-                    .allowance
-                    .lock()
-                    .unwrap_or_else(|held| held.into_inner()),
-            ),
+            DisclosureProfile::PrivateLocal => None,
+            DisclosureProfile::PublicDevelopment => Some(*self.left()),
         }
+    }
+
+    /// The evidence bytes still to disclose, locked: what checks the allowance and
+    /// spends it holds this guard throughout.
+    fn left(&self) -> MutexGuard<'_, u64> {
+        self.allowance
+            .lock()
+            .unwrap_or_else(|held| held.into_inner())
+    }
+
+    /// Spends `bytes` of the allowance that `left` holds, and counts them as disclosed.
+    fn spend(&self, left: &mut u64, bytes: u64) {
+        if self.config.profile == DisclosureProfile::PublicDevelopment {
+            *left -= bytes;
+        }
+        self.activity
+            .evidence_bytes
+            .fetch_add(bytes, Ordering::Relaxed);
     }
 
     /// The disclosure block of a result about `snapshot`.
@@ -157,18 +209,39 @@ impl Shared {
     /// counts them against its allowance: templates, proposed queries and the excerpts
     /// of an issued batch, as the excerpt of one record is counted.
     pub fn disclose(&self, snapshot: &Snapshot, bytes: u64) -> Result<(), Fault> {
-        let mut left = self
-            .allowance
-            .lock()
-            .unwrap_or_else(|held| held.into_inner());
+        let mut left = self.left();
         disclosable(self.config.profile, snapshot.public, *left, bytes)?;
-        if self.config.profile == crate::service::DisclosureProfile::PublicDevelopment {
-            *left -= bytes;
-        }
-        self.activity
-            .evidence_bytes
-            .fetch_add(bytes, Ordering::Relaxed);
+        self.spend(&mut left, bytes);
         Ok(())
+    }
+
+    /// The most bytes of an excerpt of `snapshot`'s source this session may be shown
+    /// now, at most [`MAX_EXCERPT_BYTES`]: checked before the source is read for one.
+    /// An excerpt is clipped to what is left of the allowance, and refused when
+    /// nothing is left or the source may not be shown at all.
+    pub fn excerpt_limit(&self, snapshot: &Snapshot) -> Result<usize, Fault> {
+        let left = self.left();
+        excerpt_room(
+            room(self.config.profile, snapshot.public, *left),
+            MAX_EXCERPT_BYTES,
+        )
+    }
+
+    /// Shows the excerpt `text` of `snapshot`'s source to this session: it is clipped,
+    /// on a character boundary, to what is left of the allowance and that much is
+    /// spent, checked and spent under one lock. Returns the bytes of `text` that may be
+    /// shown; refused as [`Shared::excerpt_limit`] refuses. A text read within
+    /// [`Shared::excerpt_limit`] is shown whole unless another disclosure spent the
+    /// allowance since.
+    pub fn disclose_excerpt(&self, snapshot: &Snapshot, text: &str) -> Result<usize, Fault> {
+        let mut left = self.left();
+        let most = excerpt_room(
+            room(self.config.profile, snapshot.public, *left),
+            text.len(),
+        )?;
+        let shown = clip(text, most).0.len();
+        self.spend(&mut left, shown as u64);
+        Ok(shown)
     }
 
     /// The disclosure block of a result that shows `bytes` of evidence, as it will

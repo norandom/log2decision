@@ -1,6 +1,5 @@
 //! Text matching as Splunk does it: breaker classes, wildcard and `LIKE` patterns
-//! matched as a whole or as terms, automatic `key=value` extraction and the `punct` of
-//! a text.
+//! matched as a whole or as terms, and the `punct` of a text.
 
 /// Splunk's default major breakers (`segmenters.conf`), as single characters.
 fn is_major(c: char) -> bool {
@@ -199,41 +198,6 @@ pub(in crate::flow::query) fn term_in(
         previous = Some(c);
     }
     false
-}
-
-/// Splunk-style automatic extraction (`KV_MODE = auto`): the first `key=value`
-/// in `_raw` whose key is not part of a longer key. A value is a quoted string
-/// or runs to whitespace, `,`, `;`, `&` or `"`.
-pub(crate) fn kv_value<'a>(text: &'a str, key: &str) -> Option<&'a str> {
-    if key.is_empty() {
-        return None;
-    }
-    let key_char = |c: char| c.is_alphanumeric() || matches!(c, '_' | '.' | '-');
-    let mut from = 0;
-    while let Some(found) = text[from..].find(key) {
-        let start = from + found;
-        let end = start + key.len();
-        from = start + text[start..].chars().next().map_or(1, char::len_utf8);
-        if text[..start].chars().next_back().is_some_and(key_char) {
-            continue;
-        }
-        let Some(rest) = text[end..].strip_prefix('=') else {
-            continue;
-        };
-        let value = match rest.strip_prefix('"') {
-            Some(quoted) => quoted.find('"').map(|i| &quoted[..i]),
-            None => {
-                let stop = rest
-                    .find(|c: char| c.is_whitespace() || matches!(c, ',' | ';' | '&' | '"'))
-                    .unwrap_or(rest.len());
-                Some(&rest[..stop])
-            }
-        };
-        if let Some(value) = value.filter(|v| !v.is_empty()) {
-            return Some(value);
-        }
-    }
-    None
 }
 
 /// Heap bytes of one `punct` value: 30 characters of up to 4 bytes each.
