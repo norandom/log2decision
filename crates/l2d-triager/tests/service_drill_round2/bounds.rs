@@ -117,23 +117,33 @@ fn a_cancelled_refine_or_recommend_job_commits_nothing() {
 
 /// With the tables on disk a pattern, a neighbourhood, a Venn selection and a
 /// collected set say they are there and hold the members they hold in memory.
+///
+/// Both placements read one archive at one path with one policy file: a policy report
+/// derives its IDs from the archive's path and fills its slots in ID order, so a
+/// second path would allocate other records and make the two runs differ by input.
 #[test]
 fn listed_selections_on_disk_hold_the_members_they_hold_in_memory() {
     let entries = auth_entries();
     let universe = oracle(&entries, ".log");
     let decided: Vec<&Orig> = universe.iter().step_by(5).collect();
+    let shared = tempfile::tempdir().unwrap();
+    let path = shared.path().join("private.zip");
+    let policy = shared.path().join("policy-v1.json");
+    write_archive(&path, &entries);
     let run = |tables: TablePlacement| -> Vec<(String, Vec<String>, Value)> {
         let options = HostOptions {
             tables,
             policies: vec!["v1".into()],
             ..HostOptions::default()
         };
-        let host = Host::new(&entries, options);
+        let host = host_with(&entries, options, |config, _| {
+            config.sources[0].path = path.clone();
+            config.policies[0].path = policy.clone();
+        });
         let opened = host.open("private");
         let snapshot = opened["snapshot"].as_str().unwrap().to_string();
-        let path = host.dir.path().join("private.zip");
         std::fs::write(
-            host.dir.path().join("policy-v1.json"),
+            &policy,
             policy_report(
                 &path.to_string_lossy(),
                 &opened["source"]["content_sha256"],
