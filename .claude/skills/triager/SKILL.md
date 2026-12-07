@@ -183,6 +183,11 @@ retry an `unsupported_operation`. Keep the distinction between a suggested prior
   retains 10,000 values by default and at most 100,000 (`max_values`); a value of more
   than 256 bytes is invalid; a histogram has at most 100 buckets.
 - `local_model` recommendations, the refine action `region` and lineage views are
-  refused by name in this revision. A field or time view saved in a receipt reopens
+  refused by name in this revision. A source is a ZIP archive: another `adapter` is
+  refused by name, and a plain file does not read as an archive. A pattern drill
+  inside a view is refused: patterns are listed for a
+  filter selection over a whole snapshot. Reach a region by composing its expression
+  as a view. Filters are literal, glob or regex; the Splunk-style search language is
+  not offered by these tools. A field or time view saved in a receipt reopens
   with its members, but its occurrences are not retained: its fields and histogram are
   `source_not_retained`, and its recipe step is not replayable.

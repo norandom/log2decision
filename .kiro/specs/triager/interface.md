@@ -22,6 +22,18 @@ Every request carries `v: 1`. Handles resolve only within the issuing project an
 
 The `revision` a result states for a selection, view or final set identifies its membership only: which originals are in, not evaluated or abstained, whatever made the set. Two sets with the same members have the same revision, although their producers, the per-record evidence (such as a Venn allocation) or the slot order differ. The handle identifies the set with what made it; a Venn selection's handle and producer description bind the policy report's `content_sha256`. To tell whether a recommendation changed, compare handles or that `content_sha256`, not revisions.
 
+### Limits of this revision (v0.1.0)
+
+The table states the contract. This revision refuses the following by name, with the reason, and schedules nothing for them (owner decisions of 26 November and 7 December 2026):
+
+- **Sources.** `triager_open` over the service and MCP takes a ZIP archive only. Another `adapter` is refused by name, and a file that is no ZIP archive does not read as one; plain files and stores are read at the scope layer and by the other `l2d` commands (Requirement 1.1 is met in part).
+- **Refine.** The action `region` is refused; a region is reached by composing its expression as a view. Patterns are listed, split and merged for a filter selection over a whole snapshot; a pattern drill inside a view such as A − B is refused (Requirement 2.4 is met in part).
+- **Recommend.** The method `local_model` is refused: the model judge is task 3.3, deferred by the owner. Venn policy reports and issued-batch submissions work, and a membership file is a select producer of its own (Requirement 4.4 is met in part).
+- **Inspect.** The view `lineage` is refused.
+- **Search.** The service and the workbench over it search by literal, glob and regex. The Splunk-style search language (Requirement 7) exists in the first native workbench only, `l2d tui --demo` or `--report`, which has receipts and an allocator of its own; see the [design](design.md#shared-operations-and-client-adapters).
+
+Follow-up tasks for these are in [tasks.md](tasks.md) (4.1 to 4.4).
+
 ## Walkthrough
 
 The [interaction design](analyst-flow.md) includes an offline, drivable example. Production reductions use their active parent's population as the denominator in both count units. For example, composing `D ∩ C` with `scope=D` measures the share of D kept. The operator can separately request its share of the root. An explicit `refine` on a field or time bucket uses the same parent rule.
@@ -35,7 +47,7 @@ The host registers `public-fixture` as an allowed local archive. The analyst has
 {"tool":"triager_refine","args":{"v":1,"set":"B","action":{"kind":"patterns"}},"result":{"v":1,"refinement":"P","groups":9,"status":"ready"}}
 {"tool":"triager_select","args":{"v":1,"scope":"S","producer":{"kind":"recommend","method":"venn","policy":"V1","membership":"investigate_or_review"}},"result":{"v":1,"set":"C","depends_on":["M1"],"status":"ready"}}
 {"tool":"triager_compose","args":{"v":1,"mode":"view","snapshot":"S","sets":{"a":"A","b":"B","c":"C"},"expr":{"difference":["a","b"]}},"result":{"v":1,"view":"D","parent":"S","status":"ready","counts":{"unit":"distinct_originals","parent":1000,"in":62,"out":938,"unknown":0,"retained_share":0.062},"occurrence_counts":{"parent":1250,"in":74,"out":1176,"unknown":0},"complete":true}}
-{"tool":"triager_compose","args":{"v":1,"mode":"allocate","snapshot":"S","sets":{"a":"A","b":"B","c":"C"},"expr":{"union":["a","b","c"]},"order":["score_desc","record_id_ascending"],"budget":{"total":12,"unfamiliar":2,"audit":2,"seed":5}},"result":{"v":1,"set":"F","status":"ready","capacity":12}}
+{"tool":"triager_compose","args":{"v":1,"mode":"allocate","snapshot":"S","sets":{"a":"A","b":"B","c":"C"},"expr":{"union":["a","b","c"]},"budget":{"total":12,"duplicate_rule":"first_pool_wins","shortfall":"leave_unfilled","pools":[{"name":"general","limit":8,"from":{"union":["a","b","c"]},"order":["score_desc","record_id_ascending"]},{"name":"unfamiliar","limit":2,"from":{"intersection":["a",{"state":{"set":"c","is":"not_evaluated"}}]},"order":["record_id_ascending"]},{"name":"audit","limit":2,"from":{"difference":["b","a"]},"order":["seeded_hash","record_id_ascending"],"seed":5}]}},"result":{"v":1,"set":"F","status":"ready","capacity":12}}
 {"tool":"triager_inspect","args":{"v":1,"handle":"F","view":"records","projection":["id","membership","allocation"],"limit":1},"result":{"v":1,"rows":[{"id":"R1","membership":{"a":"in","b":"out","c":"not_evaluated"},"allocation":"general"}],"next_cursor":"K"}}
 {"tool":"triager_save","args":{"v":1,"handle":"F","idempotency_key":"hunt-one"},"result":{"v":1,"receipt":"H1","snapshot":"S","set":"F"}}
 ```

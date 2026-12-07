@@ -4,7 +4,7 @@ The unit of work is a reduction from one named population to another. The analys
 
 ## Shared operations and client adapters
 
-The [analyst interaction design](analyst-flow.md) defines the shared operations. The owner chose to start native implementation from this contract while the MCP stdio adapter is pending. The Rust client and its machine-readable CLI projection share one workflow implementation. The design walkthrough supplies independent expected counts and ordered IDs. [Cross-spec acceptance](../../../docs/qualification/triager-e2e.md)
+The [analyst interaction design](analyst-flow.md) defines the shared operations. The owner chose to start native implementation from this contract before the MCP stdio adapter existed; the adapter (`l2d mcp`, tasks 1.2 to 2.2) and the workbench over the service (task 3.2) are built since. The first Rust client and its machine-readable CLI projection share one workflow implementation. The design walkthrough supplies independent expected counts and ordered IDs. [Cross-spec acceptance](../../../docs/qualification/triager-e2e.md)
 
 | Component | Responsibility |
 |---|---|
@@ -12,6 +12,23 @@ The [analyst interaction design](analyst-flow.md) defines the shared operations.
 | Shared Rust investigation service | Own snapshot identities, membership, occurrence projections, set expressions, reduction counts, allocation and saved receipts. Use disk-backed state when needed. |
 | Local MCP adapter and `triager` skill | MCP exposes bounded, typed operations. The skill teaches the sequence **count → compare regions → reduce → inspect evidence → allocate**. A CLI adapter offers machine-readable parity. |
 | Native terminal client | Render the shared Rust view on the analysis host. The first version opens a retained report or the synthetic walkthrough and shares native receipts between processes. The workbench over the service (task 3.2) makes the MCP tool calls on a service in its own process. It starts from a recipe or a saved receipt, and its views, allocations and receipts are those of an MCP client. It is accepted over a real SSH PTY. |
+
+In the code these are, in `crates/l2d-triager/src`: the service in `service/` (one `Service::call` in front of selection, composition, inspection, refinement, recommendation, allocation and receipts; occurrence projections in `project` and `facets`, task 3.1; moving committed tables to disk in `relocate`, task 3.4), the source layer the service reads through in `scope/` with the external sort of a spilled index in `extsort.rs`, the MCP adapter and recipe runner in `mcp/`, the workbench over the service in `bench/`, and the first native client in `flow/`, `ui/`, `session.rs` and `input.rs` (it reads a retained report). The adapters and the workbench reach the service only through its public surface (`Service::call` and its replies, with `Service::tools`, `recipe` and `knows`), and the service imports nothing from them.
+
+### Two workbenches in v0.1.0
+
+Both terminal clients are kept in v0.1.0 (owner decision of 7 December 2026), and each meets a part of the requirements the other does not:
+
+| | First native workbench | Workbench over the service |
+|---|---|---|
+| Started by | `l2d tui --demo` or `--report` | `l2d tui --requests FILE` or `--receipt R` |
+| Code | `flow/`, `ui/`, `session.rs`, `input.rs` | `bench/` over `service/` |
+| Input | A retained policy report or the synthetic walkthrough | An archive through the service, or a saved receipt |
+| Search | The Splunk-style language (Requirement 7) | Literal, glob and regex |
+| Receipts and allocation | Native receipts (version 2) and its own allocator, which shares the policy's audit key | Those of an MCP client (Requirements 3.3, 4.1, 5.4) |
+| Scale | A bounded retained report | Archive scale within the memory limit (Requirement 6) |
+
+So Requirement 7 is met where Requirements 4.1 and 5.4 are not, and the reverse. Bringing the search language to the service, so that one workbench meets all of them and the first can be retired, is task 4.3, after the tag.
 
 One distinction matters throughout. The existing Venn *policy* is one possible producer of C. The Venn *drill-down* in this feature is set algebra over independently named inputs. An analyst can reduce A and B before any NPU or GenAI expense. Adding C records the places it ran and the score or previous selections it consumed. [Existing Venn policy](../../../docs/qualification/venn-policy-contract.md) · [Proposed interface](interface.md)
 
@@ -76,4 +93,4 @@ The SPL search mode follows Splunk as closely as a view of originals allows (Req
 
 ## Acceptance and ownership
 
-The bounded terminal exercises A/B reduction, named C, allocation and saved receipts today. Next, feed the same operations from source-verified archive membership on disk and drive them over MCP stdio. Time and field coverage must come from actual occurrences. The scale gate measures this full path. Parent qualification measures how well a frozen decision rule transfers to future cases. [Implementation tasks](tasks.md) · [Parent qualification](../npu-log-decision/tasks.md)
+The bounded terminal exercised A/B reduction, named C, allocation and saved receipts first. The same operations are now fed from source-verified archive membership on disk and driven over MCP stdio and by the workbench over the service (tasks 1.1 to 3.5, without the deferred 3.3). Time and field coverage come from actual occurrences (task 3.1). The scale gate measures this full path. Parent qualification measures how well a frozen decision rule transfers to future cases. [Implementation tasks](tasks.md) · [Parent qualification](../npu-log-decision/tasks.md)
