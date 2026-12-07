@@ -8,12 +8,11 @@ use serde_json::{Value, json};
 use super::super::membership::Expr;
 use super::super::state::{Origin, Producer, Set};
 use super::super::wire::{self, Fault};
-use super::{
-    ALLOCATION_RULE, AllocateTask, MAX_KEYS, MAX_POOLS, MAX_SLOTS, OrderKey, Pool, key_name,
-};
+use super::rules::{Refusal, Resolve, ScoreKey, read_budget};
+use super::{ALLOCATION_RULE, AllocateTask, OrderKey, Pool, key_name};
 
 /// Whether `set` keeps the scores of a frozen scorer, as a `score_desc` key reads them.
-fn keeps_scores(set: &Set) -> bool {
+pub(crate) fn keeps_scores(set: &Set) -> bool {
     set.scores.is_some()
         && matches!(
             &set.producer,
@@ -50,230 +49,77 @@ pub(crate) fn score_sources(set: &Arc<Set>, found: &mut Vec<Arc<Set>>, depth: us
 /// orders read.
 pub(crate) type Budget = (u64, Vec<Pool>, Vec<Arc<Set>>);
 
-/// Reads the `budget` of an allocation request over the named `sets`: the pools with
-/// their populations, limits and orders, and the score sets their orders read.
+/// Reads the `budget` of an allocation request over the named `sets` by the rules of a
+/// budget ([`read_budget`]): the pools with their populations, limits and orders, and
+/// the score sets their orders read.
 pub(crate) fn parse_budget(
     budget: &Value,
     names: &[&str],
     sets: &[(String, Arc<Set>)],
 ) -> Result<Budget, Fault> {
-    let fields = budget.as_object().ok_or_else(|| {
-        Fault::invalid(
-            "`budget` is an object with `total`, `duplicate_rule`, `shortfall` and `pools`",
-        )
-    })?;
-    if let Some(field) = fields
-        .keys()
-        .find(|field| !["total", "duplicate_rule", "shortfall", "pools"].contains(&field.as_str()))
-    {
-        return Err(Fault::invalid(format!(
-            "`budget.{}` is no argument here; the arguments are total, duplicate_rule, \
-             shortfall, pools (every review slot belongs to a named pool)",
-            wire::clip(field, 64).0
-        )));
+    let mut request = RequestSets {
+        names,
+        sets,
+        scores: Vec::new(),
+    };
+    let (total, pools) = read_budget(budget, &mut request).map_err(Refusal::into_fault)?;
+    Ok((total, pools, request.scores))
+}
+
+/// The sets of a request by its names: a pool's population over the named sets, and a
+/// score key by the score set it names or, bare, the one the named sets reach.
+struct RequestSets<'a> {
+    names: &'a [&'a str],
+    sets: &'a [(String, Arc<Set>)],
+    /// The score sets the orders read, each once, in the order first read.
+    scores: Vec<Arc<Set>>,
+}
+
+impl Resolve for RequestSets<'_> {
+    type Error = Fault;
+
+    fn population(&self, from: &Value) -> Result<Expr, Fault> {
+        Expr::parse(from, self.names)
     }
-    let total = fields
-        .get("total")
-        .and_then(Value::as_u64)
-        .filter(|total| (1..=MAX_SLOTS).contains(total))
-        .ok_or_else(|| {
-            Fault::invalid(format!(
-                "`budget.total` is a whole number from 1 to {MAX_SLOTS}"
-            ))
-        })?;
-    match fields.get("duplicate_rule").and_then(Value::as_str) {
-        Some("first_pool_wins") => {}
-        _ => {
-            return Err(Fault::invalid(
-                "`budget.duplicate_rule` is `first_pool_wins`: an original takes one slot, \
-                 in the first pool that reaches it",
-            ));
-        }
-    }
-    match fields.get("shortfall").and_then(Value::as_str) {
-        Some("leave_unfilled") => {}
-        _ => {
-            return Err(Fault::invalid(
-                "`budget.shortfall` is `leave_unfilled`: a pool whose population runs short \
-                 leaves its slots unused, nothing is reassigned",
-            ));
-        }
-    }
-    let listed = fields
-        .get("pools")
-        .and_then(Value::as_array)
-        .filter(|pools| (1..=MAX_POOLS).contains(&pools.len()))
-        .ok_or_else(|| {
-            Fault::invalid(format!(
-                "`budget.pools` is a list of 1 to {MAX_POOLS} pools"
-            ))
-        })?;
-    let mut pools: Vec<Pool> = Vec::with_capacity(listed.len());
-    let mut scores: Vec<Arc<Set>> = Vec::new();
-    let mut sum = 0u64;
-    for (at, pool) in listed.iter().enumerate() {
-        let fields = pool.as_object().ok_or_else(|| {
-            Fault::invalid(format!(
-                "`budget.pools[{at}]` is an object with `name`, `limit`, `from`, `order` and, \
-                 for `seeded_hash`, `seed`"
-            ))
-        })?;
-        if let Some(field) = fields
-            .keys()
-            .find(|field| !["name", "limit", "from", "order", "seed"].contains(&field.as_str()))
-        {
-            return Err(Fault::invalid(format!(
-                "`budget.pools[{at}].{}` is no argument here; the arguments are name, limit, \
-                 from, order, seed",
-                wire::clip(field, 64).0
-            )));
-        }
-        let name = fields
-            .get("name")
-            .and_then(Value::as_str)
-            .filter(|name| {
-                (1..=32).contains(&name.len())
-                    && name.as_bytes()[0].is_ascii_lowercase()
-                    && name.bytes().all(|byte| {
-                        byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_'
-                    })
-            })
-            .ok_or_else(|| {
-                Fault::invalid(format!(
-                    "`budget.pools[{at}].name` is 1 to 32 lower-case letters, digits or '_' and \
-                     starts with a letter"
-                ))
-            })?;
-        if pools.iter().any(|known| known.name == name) {
-            return Err(Fault::invalid(format!(
-                "the pool `{name}` is named twice in `budget.pools`"
-            )));
-        }
-        let limit = fields
-            .get("limit")
-            .and_then(Value::as_u64)
-            .filter(|limit| (1..=total).contains(limit))
-            .ok_or_else(|| {
-                Fault::invalid(format!(
-                    "`budget.pools[{at}].limit` is a whole number from 1 to `budget.total`"
-                ))
-            })?;
-        sum += limit;
-        let from = Expr::parse(
-            fields
-                .get("from")
-                .ok_or_else(|| Fault::invalid(format!("`budget.pools[{at}].from` is required")))?,
-            names,
-        )?;
-        let keys = fields
-            .get("order")
-            .and_then(Value::as_array)
-            .filter(|keys| (1..=MAX_KEYS).contains(&keys.len()))
-            .ok_or_else(|| {
-                Fault::invalid(format!(
-                    "`budget.pools[{at}].order` is a list of 1 to {MAX_KEYS} keys ending with \
-                     `record_id_ascending`"
-                ))
-            })?;
-        let mut order = Vec::with_capacity(keys.len());
-        for key in keys {
-            let parsed = match key {
-                Value::String(key) if key == "seeded_hash" => OrderKey::SeededHash,
-                Value::String(key) if key == "record_id_ascending" => OrderKey::RecordIdAscending,
-                Value::String(key) if key == "score_desc" => {
-                    let mut found = Vec::new();
-                    for (_, set) in sets {
-                        score_sources(set, &mut found, 0);
-                    }
-                    match found.len() {
-                        1 => OrderKey::ScoreDesc(score_index(&mut scores, &found[0])),
-                        0 => {
-                            return Err(Fault::invalid(
-                                "`score_desc` orders by the scores of a score set, and none of \
-                                 `sets` is one or was composed from one; name a score set in \
-                                 `sets` and order by {\"score_desc\": NAME}",
-                            ));
-                        }
-                        _ => {
-                            return Err(Fault::invalid(
-                                "`score_desc` is ambiguous: `sets` reach the scores of more \
-                                 than one scorer; order by {\"score_desc\": NAME} with a score \
-                                 set of `sets`",
-                            ));
-                        }
-                    }
+
+    fn score(&mut self, key: ScoreKey<'_>) -> Result<usize, Fault> {
+        let sets = self.sets;
+        match key {
+            ScoreKey::Bare => {
+                let mut found = Vec::new();
+                for (_, set) in sets {
+                    score_sources(set, &mut found, 0);
                 }
-                Value::Object(named) if named.len() == 1 && named.contains_key("score_desc") => {
-                    let name = named["score_desc"].as_str().unwrap_or_default();
-                    let set = sets
-                        .iter()
-                        .find(|(known, _)| known == name)
-                        .map(|(_, set)| set)
-                        .filter(|set| keeps_scores(set))
-                        .ok_or_else(|| {
-                            Fault::invalid(format!(
-                                "`{{\"score_desc\": \"{}\"}}` names no score set of `sets`",
-                                wire::clip(name, 64).0
-                            ))
-                        })?;
-                    OrderKey::ScoreDesc(score_index(&mut scores, set))
+                match found.as_slice() {
+                    [set] => Ok(score_index(&mut self.scores, set)),
+                    [] => Err(Fault::invalid(
+                        "`score_desc` orders by the scores of a score set, and none of \
+                         `sets` is one or was composed from one; name a score set in \
+                         `sets` and order by {\"score_desc\": NAME}",
+                    )),
+                    _ => Err(Fault::invalid(
+                        "`score_desc` is ambiguous: `sets` reach the scores of more \
+                         than one scorer; order by {\"score_desc\": NAME} with a score \
+                         set of `sets`",
+                    )),
                 }
-                _ => {
-                    return Err(Fault::invalid(format!(
-                        "an order key of `budget.pools[{at}]` is `score_desc`, \
-                         {{\"score_desc\": NAME}}, `seeded_hash` or `record_id_ascending`"
-                    )));
-                }
-            };
-            let same_kind =
-                |known: &OrderKey| std::mem::discriminant(known) == std::mem::discriminant(&parsed);
-            if order.iter().any(same_kind) {
-                return Err(Fault::invalid(format!(
-                    "`budget.pools[{at}].order` names a key twice"
-                )));
             }
-            order.push(parsed);
+            ScoreKey::Named(name) => {
+                let set = sets
+                    .iter()
+                    .find(|(known, _)| known == name)
+                    .map(|(_, set)| set)
+                    .filter(|set| keeps_scores(set))
+                    .ok_or_else(|| {
+                        Fault::invalid(format!(
+                            "`{{\"score_desc\": \"{}\"}}` names no score set of `sets`",
+                            wire::clip(name, 64).0
+                        ))
+                    })?;
+                Ok(score_index(&mut self.scores, set))
+            }
         }
-        if order.last() != Some(&OrderKey::RecordIdAscending) {
-            return Err(Fault::invalid(format!(
-                "`budget.pools[{at}].order` ends with `record_id_ascending`, the tie rule that \
-                 makes every order total"
-            )));
-        }
-        let seeded = order.contains(&OrderKey::SeededHash);
-        let seed = match (fields.get("seed"), seeded) {
-            (Some(seed), true) => Some(seed.as_u64().ok_or_else(|| {
-                Fault::invalid(format!(
-                    "`budget.pools[{at}].seed` is a whole number of 0 to 2^64 - 1"
-                ))
-            })?),
-            (None, true) => {
-                return Err(Fault::invalid(format!(
-                    "`budget.pools[{at}]` orders by `seeded_hash` and needs its `seed`"
-                )));
-            }
-            (Some(_), false) => {
-                return Err(Fault::invalid(format!(
-                    "`budget.pools[{at}].seed` is taken only with the order key `seeded_hash`"
-                )));
-            }
-            (None, false) => None,
-        };
-        pools.push(Pool {
-            name: name.to_string(),
-            limit,
-            from,
-            order,
-            seed,
-        });
     }
-    if sum != total {
-        return Err(Fault::invalid(format!(
-            "the limits of `budget.pools` add up to {sum} and `budget.total` is {total}; every \
-             review slot belongs to exactly one pool"
-        )));
-    }
-    Ok((total, pools, scores))
 }
 
 fn score_index(scores: &mut Vec<Arc<Set>>, set: &Arc<Set>) -> usize {

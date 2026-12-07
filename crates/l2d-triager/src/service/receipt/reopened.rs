@@ -7,7 +7,8 @@ use l2d_core::L2dError;
 use serde_json::{Value, json};
 
 use super::super::allocate::{
-    ALLOCATION_RULE, Allocation, OrderKey, Pool, PoolOutcome, Slot, describe_request,
+    ALLOCATION_RULE, Allocation, PoolOutcome, Refusal, Resolve, ScoreKey, Slot, describe_request,
+    keeps_scores, read_budget,
 };
 use super::super::membership::{Expr, Tally, check_names};
 use super::super::ops;
@@ -93,16 +94,27 @@ pub(super) struct ReopenedInputs<'a> {
 }
 
 impl ReopenedInputs<'_> {
-    /// The handles of the inputs as the header lists them, as many as `inputs`.
+    /// The handles of the inputs as the header lists them, as many as `inputs`: the
+    /// header is refused unless every input it lists is the handle of a set listed
+    /// before (`reopen_header.rs`, `describe_sets`), and `inputs` are reopened from that
+    /// list, one for each. An index into the handles is therefore one into `inputs`.
     fn saved(&self) -> Vec<&str> {
-        self.saved
+        let saved: Vec<&str> = self
+            .saved
             .as_array()
             .map(|inputs| inputs.iter().filter_map(Value::as_str).collect())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        debug_assert_eq!(
+            saved.len(),
+            self.inputs.len(),
+            "every input the header lists is a handle: {}",
+            self.saved
+        );
+        saved
     }
 
     /// The handle under which the input at `index` is reopened.
-    fn reopened(&self, index: usize) -> Value {
+    fn handle_at(&self, index: usize) -> Value {
         json!(self.inputs[index].handle)
     }
 
@@ -122,7 +134,7 @@ impl ReopenedInputs<'_> {
     ) -> Value {
         let renamed = match (origin, allocation) {
             (Origin::Expression, _) => self.expression(saved),
-            (Origin::Allocation, Some((spec, allocation))) if states(saved, spec) => {
+            (Origin::Allocation, Some((spec, allocation))) if is_request_of(saved, spec) => {
                 let mut described = allocation.spec.clone();
                 described["kind"] = json!("allocation");
                 Some(described)
@@ -141,14 +153,14 @@ impl ReopenedInputs<'_> {
             return None;
         }
         let expr = Expr::parse(fields.get("expr")?, &self.saved()).ok()?;
-        let renamed = expr.describe(&|index| self.reopened(index));
+        let renamed = expr.describe(&|index| self.handle_at(index));
         Some(json!({"kind": "expression", "expr": renamed}))
     }
 }
 
 /// Whether `described` is the producer of a final work set whose request is `spec`:
 /// the request and its kind, as a save writes them.
-fn states(described: &Value, spec: &Value) -> bool {
+fn is_request_of(described: &Value, spec: &Value) -> bool {
     let (Some(described), Some(spec)) = (described.as_object(), spec.as_object()) else {
         return false;
     };
@@ -162,12 +174,13 @@ fn states(described: &Value, spec: &Value) -> bool {
 /// The allocation of a reopened final work set: the request, the pools and their
 /// counts from the header, the slots from the rows.
 ///
-/// The request is read as a save writes it, every set it names by its place: an
-/// operand by its place among the operands, which are the first inputs of the final
-/// set, a score set by its place among the inputs. It is then stated again with the
-/// sets reopened at those places and the population the set is reopened in, so that a
-/// save writes it beside the operands' handles of this session. No string of it is
-/// taken for a set by its text alone.
+/// The request is read as a save writes it, its budget by the rules of a budget
+/// ([`read_budget`], as a request is), every set it names by its place: an operand by
+/// its place among the operands, which are the first inputs of the final set, a score
+/// set by its place among the inputs. It is then stated again with the sets reopened at
+/// those places and the population the set is reopened in, so that a save writes it
+/// beside the operands' handles of this session. No string of it is taken for a set by
+/// its text alone.
 pub(super) fn rebuild_allocation(
     block: &Value,
     over: &ReopenedInputs<'_>,
@@ -206,46 +219,25 @@ pub(super) fn rebuild_allocation(
         .as_array()
         .filter(|pools| pools.len() == listed.len())
         .ok_or_else(|| damaged("the allocation's pools and their counts disagree"))?;
-    let mut pools = Vec::with_capacity(listed.len());
-    let mut outcomes = Vec::with_capacity(listed.len());
-    // Where the score sets the orders read are among the inputs.
-    let mut scores: Vec<usize> = Vec::new();
-    for (pool, counts) in listed.iter().zip(counted) {
-        let keys = pool["order"]
-            .as_array()
-            .ok_or_else(|| damaged("a pool has no order"))?;
-        let mut order = Vec::with_capacity(keys.len());
-        for key in keys {
-            order.push(
-                order_key(key, &saved, &mut scores)
-                    .ok_or_else(|| damaged("a pool's order does not read"))?,
-            );
-        }
-        let pair = |value: &Value| -> (u64, u64) {
-            (
-                value["distinct_originals"].as_u64().unwrap_or(0),
-                value["occurrences"].as_u64().unwrap_or(0),
-            )
-        };
-        let name = pool["name"].as_str().unwrap_or_default().to_string();
-        pools.push(Pool {
-            name: name.clone(),
-            limit: pool["limit"].as_u64().unwrap_or(0),
-            from: Expr::parse(&pool["from"], &operand_handles)
-                .map_err(|_| damaged("a pool's population does not read"))?,
-            order,
-            seed: pool["seed"].as_u64(),
-        });
-        outcomes.push(PoolOutcome {
-            name,
+    let pair = |value: &Value| -> (u64, u64) {
+        (
+            value["distinct_originals"].as_u64().unwrap_or(0),
+            value["occurrences"].as_u64().unwrap_or(0),
+        )
+    };
+    let outcomes: Vec<PoolOutcome> = listed
+        .iter()
+        .zip(counted)
+        .map(|(pool, counts)| PoolOutcome {
+            name: pool["name"].as_str().unwrap_or_default().to_string(),
             limit: counts["limit"].as_u64().unwrap_or(0),
             selected: counts["selected"].as_u64().unwrap_or(0),
             eligible: pair(&counts["eligible"]),
             taken_elsewhere: counts["taken_by_other_pools"].as_u64().unwrap_or(0),
             deferred: pair(&counts["deferred"]),
             outside_candidate: counts["outside_candidate"].as_u64().unwrap_or(0),
-        });
-    }
+        })
+        .collect();
     if slots.len() != slot_count {
         return Err(damaged(
             "the rows hold another number of slots than the work set",
@@ -255,7 +247,7 @@ pub(super) fn rebuild_allocation(
     if slots
         .iter()
         .enumerate()
-        .any(|(at, (index, slot))| *index != at || slot.pool as usize >= pools.len())
+        .any(|(at, (index, slot))| *index != at || slot.pool as usize >= listed.len())
     {
         return Err(damaged("the slots of the work set are not one each"));
     }
@@ -276,11 +268,24 @@ pub(super) fn rebuild_allocation(
     {
         return Err(damaged("the allocation's pools and their counts disagree"));
     }
-    if !as_saved(spec, total, &pools, over.parent) {
-        return Err(damaged(
-            "the allocation's request is not as a save writes it",
-        ));
+    let not_as_saved = || damaged("the allocation's request is not as a save writes it");
+    if !as_saved(spec, over.parent) {
+        return Err(not_as_saved());
     }
+    // A request the rules of a budget refuse would be refused when its recipe is
+    // replayed; the total read is the one the counts were checked against.
+    let mut named = SavedSets {
+        operands: &operand_handles,
+        inputs: &saved,
+        sets: inputs,
+        scores: Vec::new(),
+    };
+    let (total, pools) =
+        read_budget(&spec["budget"], &mut named).map_err(|refusal| match refusal {
+            Refusal::Rule(_) => not_as_saved(),
+            Refusal::Unresolved(why) => damaged(why),
+        })?;
+    let scores = named.scores;
     let slots: Vec<Slot> = slots.into_iter().map(|(_, slot)| slot).collect();
     let mut by_row: Vec<(u64, u32)> = slots
         .iter()
@@ -288,20 +293,14 @@ pub(super) fn rebuild_allocation(
         .map(|(index, slot)| (slot.row, index as u32))
         .collect();
     by_row.sort_unstable();
-    let pair = |value: &Value| -> (u64, u64) {
-        (
-            value["distinct_originals"].as_u64().unwrap_or(0),
-            value["occurrences"].as_u64().unwrap_or(0),
-        )
-    };
     // As read, so it is the saved request with the sets of this session in its places.
     let spec = describe_request(
         over.population,
         &expr,
         total,
         &pools,
-        &|index| over.reopened(index),
-        &|at| over.reopened(scores[at]),
+        &|index| over.handle_at(index),
+        &|at| over.handle_at(scores[at]),
     );
     Ok(Allocation {
         total,
@@ -324,45 +323,57 @@ fn strings(listed: &Value) -> Option<Vec<&str>> {
     listed.as_array()?.iter().map(Value::as_str).collect()
 }
 
-/// The key of a pool's order that `key` states as a save writes it: `seeded_hash`,
-/// `record_id_ascending`, or `{"score_desc": HANDLE}` with the handle of one of the
-/// `saved` inputs, whose place it takes among `scores`.
-fn order_key(key: &Value, saved: &[&str], scores: &mut Vec<usize>) -> Option<OrderKey> {
-    match key {
-        Value::String(key) if key == "seeded_hash" => Some(OrderKey::SeededHash),
-        Value::String(key) if key == "record_id_ascending" => Some(OrderKey::RecordIdAscending),
-        Value::Object(fields) if fields.len() == 1 => {
-            let handle = fields.get("score_desc")?.as_str()?;
-            let at = saved.iter().position(|input| *input == handle)?;
-            let index = match scores.iter().position(|known| *known == at) {
-                Some(index) => index,
-                None => {
-                    scores.push(at);
-                    scores.len() - 1
-                }
-            };
-            Some(OrderKey::ScoreDesc(index))
-        }
-        _ => None,
+/// The sets a saved request names, by the handles a save writes: an operand's among the
+/// `operands`, a score set's, in `{"score_desc": HANDLE}`, among the `inputs` of the
+/// final set, where the set reopened at its place in `sets` keeps scores.
+struct SavedSets<'a> {
+    operands: &'a [&'a str],
+    inputs: &'a [&'a str],
+    sets: &'a [Arc<Set>],
+    /// Where the score sets the orders read are among the inputs, each once, in the
+    /// order first read.
+    scores: Vec<usize>,
+}
+
+impl Resolve for SavedSets<'_> {
+    /// The reason the receipt is damaged.
+    type Error = &'static str;
+
+    fn population(&self, from: &Value) -> Result<Expr, &'static str> {
+        Expr::parse(from, self.operands).map_err(|_| "a pool's population does not read")
+    }
+
+    fn score(&mut self, key: ScoreKey<'_>) -> Result<usize, &'static str> {
+        let unread = "a pool's order does not read";
+        let ScoreKey::Named(handle) = key else {
+            return Err(unread);
+        };
+        let at = self
+            .inputs
+            .iter()
+            .position(|input| *input == handle)
+            .filter(|at| keeps_scores(&self.sets[*at]))
+            .ok_or(unread)?;
+        Ok(match self.scores.iter().position(|known| *known == at) {
+            Some(index) => index,
+            None => {
+                self.scores.push(at);
+                self.scores.len() - 1
+            }
+        })
     }
 }
 
-/// Whether `spec` is the request `total` and `pools` state, as a save writes it: the
-/// fields a save writes and no other, its fixed words, its figures as read, and as its
-/// scope the `parent` the set was made in, or a snapshot. Its expressions and order
-/// keys were read from it, and an expression or key that reads is as a save writes it;
-/// so `spec` is what [`describe_request`] states of these parts with the saved handles.
-fn as_saved(spec: &Value, total: u64, pools: &[Pool], parent: &Value) -> bool {
-    fn fields(value: &Value, names: &[&str]) -> bool {
-        value.as_object().is_some_and(|fields| {
-            fields.len() == names.len() && names.iter().all(|name| fields.contains_key(*name))
-        })
-    }
-    const POOL: [&str; 5] = ["name", "limit", "from", "order", "seed"];
-    let budget = &spec["budget"];
-    let listed = budget["pools"].as_array().map_or(&[][..], Vec::as_slice);
-    fields(spec, &["mode", "scope", "expr", "budget", "rule"])
-        && spec["mode"] == "allocate"
+/// Whether `spec` holds the fields a save writes and no other, its fixed words, and as
+/// its scope the `parent` the set was made in, or a snapshot. Its budget is checked by
+/// [`read_budget`], whose rules admit no field or word a save does not write; an
+/// expression, pool or key that reads is as a save writes it, so `spec` is then what
+/// [`describe_request`] states of the parts read with the saved handles.
+fn as_saved(spec: &Value, parent: &Value) -> bool {
+    const FIELDS: [&str; 5] = ["mode", "scope", "expr", "budget", "rule"];
+    spec.as_object().is_some_and(|fields| {
+        fields.len() == FIELDS.len() && FIELDS.iter().all(|name| fields.contains_key(*name))
+    }) && spec["mode"] == "allocate"
         && spec["rule"] == ALLOCATION_RULE
         && match parent.as_str() {
             Some(parent) => spec["scope"] == parent,
@@ -370,16 +381,4 @@ fn as_saved(spec: &Value, total: u64, pools: &[Pool], parent: &Value) -> bool {
                 .as_str()
                 .is_some_and(|scope| is_handle("snap", scope)),
         }
-        && fields(budget, &["total", "duplicate_rule", "shortfall", "pools"])
-        && budget["total"] == total
-        && budget["duplicate_rule"] == "first_pool_wins"
-        && budget["shortfall"] == "leave_unfilled"
-        && listed.len() == pools.len()
-        && listed.iter().zip(pools).all(|(saved, pool)| {
-            let seeded = pool.seed.is_some();
-            fields(saved, &POOL[..if seeded { 5 } else { 4 }])
-                && saved["name"] == pool.name.as_str()
-                && saved["limit"] == pool.limit
-                && pool.seed.is_none_or(|seed| saved["seed"] == seed)
-        })
 }

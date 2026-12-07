@@ -291,8 +291,7 @@ pub(super) fn recipe(
 fn unreadable(set: &Set) -> String {
     format!(
         "the description of `{}` does not read: it names a set that is not one it was made \
-         from (as a description an earlier session stated, kept by a receipt), or is not as \
-         a save writes it; replaying it would not make the same set",
+         from, or is not as a save writes it",
         set.handle
     )
 }

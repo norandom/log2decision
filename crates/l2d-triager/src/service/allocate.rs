@@ -39,13 +39,15 @@ mod budget;
 mod candidates;
 mod describe;
 mod fill;
+mod rules;
 
 use candidates::{Blocks, Candidate, Filler, keys_of};
 use describe::key_name;
 
-pub(crate) use budget::{canonical, describe_request, parse_budget};
+pub(crate) use budget::{canonical, describe_request, keeps_scores, parse_budget};
 pub(crate) use candidates::record_id_into;
 pub(crate) use fill::{allocate, final_result};
+pub(crate) use rules::{Refusal, Resolve, ScoreKey, read_budget};
 
 /// The rule an allocation states: named pools filled in their order, an original
 /// taken once, unused slots left unused, the seeded audit key of the parent policy.

@@ -1,7 +1,8 @@
 //! A receipt made by hand, its digests right, is read only where a save writes a set:
-//! a set whose handle is a word of the request is refused, a pool named like a set keeps
-//! its name, and a request with a field a save does not write or operands that are not
-//! the first inputs of the work set are refused. A description that does not read saves
+//! a set whose handle is a word of the request is refused, and so are a request with a
+//! field a save does not write, a budget that breaks a rule a request is read by (a pool
+//! named like a set among them) and operands that are not the first inputs of the work
+//! set. A description that does not read saves
 //! a recipe that says it cannot be replayed. A header that is damaged is refused before
 //! the rows are read, and a judgment whose detail is no object before its record is.
 
@@ -70,47 +71,86 @@ fn a_set_named_like_a_word_of_the_request_is_refused_as_damaged() {
     assert_eq!(found, wanted);
 }
 
-/// A pool is named by its request, not by a set: one named like an operand keeps its
-/// name through a reopen, a save and the next reopen.
+/// A request's budget is read by the rules a request is read by, so that no recipe is
+/// written that its replay would refuse: a pool name a request does not take (with a
+/// '-', or a set's handle) or names twice, a limit of no slot or above the total, limits
+/// that do not add up to the total, a total above the most slots, an order of no key,
+/// one that names a kind twice or does not end with the record ID, and a seed without
+/// `seeded_hash` or `seeded_hash` without a seed are refused.
 #[test]
-fn a_pool_named_like_a_set_keeps_its_name_through_a_reopen_and_a_save() {
+fn a_request_that_breaks_a_rule_of_a_budget_is_refused_as_damaged() {
     let (host, options) = host();
-    let (mut parts, receipts) = final_set(&host);
-    let mut header = parts.header();
-    let operand = header["allocation"]["operands"][1].clone();
-    let at = final_at(&header);
-    header["allocation"]["spec"]["budget"]["pools"][0]["name"] = operand.clone();
-    header["allocation"]["pools"][0]["name"] = operand.clone();
-    header["sets"][at]["producer"]["budget"]["pools"][0]["name"] = operand.clone();
-    parts.set_header(&header);
-    let mut receipt = json!(parts.write(&receipts));
-    for generation in 1..=2 {
-        let session = second(&host, &options);
-        let opened = session.ok("triager_open", json!({"v": 1, "receipt": receipt}));
-        let overview = session.ok(
-            "triager_inspect",
-            json!({"v": 1, "handle": opened["set"], "view": "overview"}),
-        );
-        let artifact = &overview["artifact"];
-        assert_eq!(
-            artifact["operation"]["budget"]["pools"][0]["name"], operand,
-            "generation {generation}: {}",
-            artifact["operation"]
-        );
-        assert_eq!(
-            artifact["allocation"]["pools"][0]["name"], operand,
-            "generation {generation}"
-        );
-        let again = session.ok("triager_save", json!({"v": 1, "handle": opened["set"]}));
-        receipt = again["receipt"].clone();
+    let (parts, receipts) = final_set(&host);
+    let intact = parts.clone().write(&receipts);
+    let saved = parts.header();
+    let operand = saved["allocation"]["operands"][1].clone();
+    // The saved budget: total 7; `general` (3, score_desc), `unfamiliar` (2) and
+    // `audit` (2, seeded_hash with seed 5), each order ending with the record ID.
+    /// A change of the budget, given the handle of an operand.
+    type Change = fn(&mut Value, &Value);
+    let cases: [(&str, Change); 12] = [
+        ("a pool name with a '-'", |budget, _| {
+            budget["pools"][0]["name"] = json!("gen-1");
+        }),
+        ("a pool named like a set", |budget, operand| {
+            budget["pools"][0]["name"] = operand.clone();
+        }),
+        ("a pool name given twice", |budget, _| {
+            budget["pools"][1]["name"] = json!("general");
+        }),
+        ("a limit of no slot", |budget, _| {
+            budget["pools"][1]["limit"] = json!(0);
+        }),
+        ("a limit above the total", |budget, _| {
+            budget["pools"][1]["limit"] = json!(8);
+        }),
+        ("limits that do not add up to the total", |budget, _| {
+            budget["total"] = json!(8);
+        }),
+        ("a total above the most slots", |budget, _| {
+            budget["total"] = json!(10_001);
+            budget["pools"][0]["limit"] = json!(9_997);
+        }),
+        ("an order of no key", |budget, _| {
+            budget["pools"][1]["order"] = json!([]);
+        }),
+        ("an order that names a kind twice", |budget, _| {
+            budget["pools"][1]["order"] = json!(["record_id_ascending", "record_id_ascending"]);
+        }),
+        (
+            "an order that does not end with the record ID",
+            |budget, _| {
+                budget["pools"][2]["order"] = json!(["record_id_ascending", "seeded_hash"]);
+            },
+        ),
+        ("a seed without seeded_hash", |budget, _| {
+            budget["pools"][1]["seed"] = json!(5);
+        }),
+        ("seeded_hash without a seed", |budget, _| {
+            budget["pools"][2].as_object_mut().unwrap().remove("seed");
+        }),
+    ];
+    let mut found = Vec::new();
+    for (case, change) in cases {
+        let mut header = saved.clone();
+        change(&mut header["allocation"]["spec"]["budget"], &operand);
+        let mut changed = parts.clone();
+        changed.set_header(&header);
+        let receipt = changed.write(&receipts);
+        found.push((case, refusal(&host, &options, &receipt, &intact)));
     }
-    let session = second(&host, &options);
-    session.ok("triager_open", json!({"v": 1, "receipt": receipt}));
+    let not_as_saved = damaged("the allocation's request is not as a save writes it");
+    let wanted: Vec<(&str, (String, String))> = cases
+        .iter()
+        .map(|(case, _)| (*case, not_as_saved.clone()))
+        .collect();
+    assert_eq!(found, wanted);
 }
 
 /// A request is read as a save writes it: a field a save does not write is refused
 /// rather than shown, as are a scope that is not the population the work set was made
-/// in and a score key that names no set the work set was made from.
+/// in and a score key that names no set the work set was made from, or one of them
+/// that keeps no scores.
 #[test]
 fn a_request_that_is_not_as_a_save_writes_it_is_refused_as_damaged() {
     let (host, options) = host();
@@ -149,16 +189,20 @@ fn a_request_that_is_not_as_a_save_writes_it_is_refused_as_damaged() {
         let receipt = changed.write(&receipts);
         found.push((case, refusal(&host, &options, &receipt, &intact)));
     }
-    let mut header = saved.clone();
-    header["allocation"]["spec"]["budget"]["pools"][0]["order"][0] =
-        json!({"score_desc": "set-0123456789abcdef0123456789abcdef"});
-    let mut changed = parts.clone();
-    changed.set_header(&header);
-    let receipt = changed.write(&receipts);
-    found.push((
-        "a score key of no set",
-        refusal(&host, &options, &receipt, &intact),
-    ));
+    let unknown = json!("set-0123456789abcdef0123456789abcdef");
+    let keys = [
+        ("a score key of no set", &unknown),
+        ("a score key of a set that keeps no scores", &operand),
+    ];
+    for (case, handle) in keys {
+        let mut header = saved.clone();
+        header["allocation"]["spec"]["budget"]["pools"][0]["order"][0] =
+            json!({"score_desc": handle});
+        let mut changed = parts.clone();
+        changed.set_header(&header);
+        let receipt = changed.write(&receipts);
+        found.push((case, refusal(&host, &options, &receipt, &intact)));
+    }
     let not_as_saved = damaged("the allocation's request is not as a save writes it");
     let wanted = vec![
         ("a field a save does not write", not_as_saved.clone()),
@@ -168,6 +212,10 @@ fn a_request_that_is_not_as_a_save_writes_it_is_refused_as_damaged() {
         ("a scope that is not where the set was made", not_as_saved),
         (
             "a score key of no set",
+            damaged("a pool's order does not read"),
+        ),
+        (
+            "a score key of a set that keeps no scores",
             damaged("a pool's order does not read"),
         ),
     ];
