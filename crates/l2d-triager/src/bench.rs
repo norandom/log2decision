@@ -36,7 +36,7 @@ use ratatui::layout::Rect;
 use ratatui::{Terminal, backend::CrosstermBackend};
 use serde_json::{Value, json};
 
-use crate::service::Service;
+use crate::service::{Reply, Service};
 use crate::ui::layout::Panes;
 
 use frame::Frame;
@@ -84,8 +84,20 @@ pub struct Workbench {
     trace_error: Option<String>,
 }
 
-fn payload(json: &str) -> Value {
-    serde_json::from_str(json).unwrap_or_else(|_| json!({}))
+/// The payload of `reply` to a call of `tool`, and whether the call failed. A reply that
+/// does not read as JSON is a failed call whose error says so, shown as the service's
+/// own errors are, rather than an empty result.
+fn read_reply(tool: &str, reply: &Reply) -> (Value, bool) {
+    match serde_json::from_str(&reply.json) {
+        Ok(value) => (value, reply.is_error),
+        Err(error) => (
+            json!({"status": "error", "error": {
+                "code": "runtime_failure",
+                "message": format!("the reply to `{tool}` does not read as JSON: {error}"),
+            }}),
+            true,
+        ),
+    }
 }
 
 fn pair(value: &Value) -> (u64, u64) {

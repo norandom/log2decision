@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 use super::frame::{Frame, Load};
 use super::op::{Focus, Mode, Op, Trace};
 use super::start::Start;
-use super::{Workbench, payload};
+use super::{Workbench, read_reply};
 use crate::service::Service;
 use crate::ui::layout::Panes;
 
@@ -155,7 +155,7 @@ impl Workbench {
         let started = Instant::now();
         let reply = self.service.call(tool, args);
         let ms = started.elapsed().as_secs_f64() * 1e3;
-        let value = payload(&reply.json);
+        let (value, is_error) = read_reply(tool, &reply);
         if tool != "triager_job" {
             self.last_call_ms = Some(ms);
         }
@@ -164,8 +164,8 @@ impl Workbench {
             "view": args.get("view").or_else(|| args.get("mode")).cloned().unwrap_or(Value::Null),
             "action": args.get("action").cloned().unwrap_or(Value::Null),
             "ms": ms, "bytes": reply.json.len(),
-            "status": value["status"].clone(), "error": reply.is_error,
+            "status": value["status"].clone(), "error": is_error,
         }));
-        (value, reply.is_error)
+        (value, is_error)
     }
 }

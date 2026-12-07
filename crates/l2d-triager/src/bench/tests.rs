@@ -1,5 +1,5 @@
-//! Tests of the workbench: UTC times of histogram buckets, line editing chords, and the
-//! start a recipe binds.
+//! Tests of the workbench: UTC times of histogram buckets, line editing chords, the
+//! start a recipe binds, and a reply that does not read.
 
 use super::*;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -52,4 +52,31 @@ fn a_recipe_start_names_its_sets_and_opens_at_the_last_view() {
     assert_eq!(start.views, [("D".to_string(), "view-d".to_string())]);
     assert_eq!(start.active.as_deref(), Some("view-d"));
     assert!(Start::from_bindings(&bound[1..2]).is_err());
+}
+
+/// A reply that does not read as JSON is a failed call, and what the status line shows
+/// of it is the parse error, not an empty result; a reply that reads is taken as it is.
+#[test]
+fn a_reply_that_does_not_read_is_a_failed_call_that_states_why() {
+    let unreadable = Reply {
+        json: "{\"status\": \"ready\"".into(),
+        is_error: false,
+    };
+    let (value, is_error) = read_reply("triager_inspect", &unreadable);
+    assert!(is_error, "{value}");
+    let shown = fault(&value);
+    assert!(
+        shown.starts_with(
+            "runtime_failure: the reply to `triager_inspect` does not read as JSON: EOF"
+        ),
+        "{shown}"
+    );
+    let readable = Reply {
+        json: r#"{"status":"ready","n":1}"#.into(),
+        is_error: false,
+    };
+    assert_eq!(
+        read_reply("triager_inspect", &readable),
+        (json!({"status": "ready", "n": 1}), false)
+    );
 }
