@@ -43,7 +43,7 @@ mod fill;
 use candidates::{Blocks, Candidate, Filler, keys_of};
 use describe::key_name;
 
-pub(crate) use budget::{canonical, parse_budget};
+pub(crate) use budget::{canonical, describe_request, parse_budget};
 pub(crate) use candidates::record_id_into;
 pub(crate) use fill::{allocate, final_result};
 

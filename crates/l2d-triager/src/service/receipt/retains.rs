@@ -6,6 +6,7 @@ use std::sync::Arc;
 use l2d_core::ZipInputSettings;
 use serde_json::{Map, Value, json};
 
+use super::super::membership::Expr;
 use super::super::state::{Origin, Producer, Set, SetKind, Snapshot};
 use super::super::wire::Fault;
 use super::{MAX_SETS, MAX_STEP_BYTES};
@@ -190,6 +191,8 @@ pub(super) fn recipe(
                     .map(|(operand, name)| (name.clone(), json!(format!("${}", name_of(operand)))))
                     .collect();
                 let mut budget = rename_handles(&described["budget"], &names);
+                // Whether every set the request names is one the final set was made from.
+                let mut reads = true;
                 // `get_mut`: the budget a receipt describes may be no object, and indexing
                 // that by a key would panic.
                 let pools = budget.get_mut("pools").and_then(Value::as_array_mut);
@@ -200,6 +203,7 @@ pub(super) fn recipe(
                         if let Some(handle) = key.get("score_desc").and_then(Value::as_str)
                             && handle.contains('-')
                         {
+                            reads &= set.inputs.iter().any(|input| input.handle == handle);
                             *key = json!("score_desc");
                         }
                     }
@@ -207,6 +211,15 @@ pub(super) fn recipe(
                 let mut args = json!({"v": 1, "mode": "allocate", "snapshot": "$S", "sets": sets,
                                       "expr": rename_handles(&described["expr"], &names),
                                       "budget": budget});
+                let local: Vec<&str> = allocation.names.iter().map(String::as_str).collect();
+                let read = |expr: &Value| Expr::parse(expr, &local).is_ok();
+                let pools = args["budget"]["pools"].as_array();
+                if !reads
+                    || !read(&args["expr"])
+                    || !pools.is_some_and(|pools| pools.iter().all(|pool| read(&pool["from"])))
+                {
+                    return Err(unreadable(set));
+                }
                 if set.parent.is_some() {
                     args["scope"] = json!(scope_of(set));
                 }
@@ -240,6 +253,10 @@ pub(super) fn recipe(
                 }
                 args["mode"] = json!("view");
                 args["expr"] = rename(&described["expr"]);
+                let local: Vec<&str> = names.iter().map(|(_, name)| name.as_str()).collect();
+                if Expr::parse(&args["expr"], &local).is_err() {
+                    return Err(unreadable(set));
+                }
                 json!({"tool": "triager_compose", "args": args, "bind": {bind: "view"}})
             }
         };
@@ -267,6 +284,17 @@ pub(super) fn recipe(
     }
     steps.push(json!({"tool": "triager_save", "args": save}));
     Ok(steps)
+}
+
+/// Why the recipe has no call that makes `set`: its description does not read as one,
+/// over the names of the sets it was made from.
+fn unreadable(set: &Set) -> String {
+    format!(
+        "the description of `{}` does not read: it names a set that is not one it was made \
+         from (as a description an earlier session stated, kept by a receipt), or is not as \
+         a save writes it; replaying it would not make the same set",
+        set.handle
+    )
 }
 
 /// `value` with every string that is one of the handles of `names` replaced by its

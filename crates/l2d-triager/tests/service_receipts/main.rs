@@ -2,9 +2,10 @@
 //! review budget allocated once over named pools against an independent oracle; a
 //! candidate view and a final work set saved as receipts and reopened by other
 //! servers without their source and without new work, and saved there again; atomic,
-//! checked receipts, a damaged one refused and never by a worker that panics; the
-//! recipe of a receipt replayed on the same and on a changed source; and a late job
-//! that completes under the parent it was started in.
+//! checked receipts, a damaged one refused and never by a worker that panics, and one
+//! made by hand read only where a save writes a set; the recipe of a receipt replayed
+//! on the same and on a changed source, also when it was saved from reopened sets; and a
+//! late job that completes under the parent it was started in.
 
 #[path = "../support/mod.rs"]
 mod support;
@@ -19,11 +20,13 @@ use support::{
 };
 
 mod allocation;
+mod crafted;
 mod damaged;
 mod evidence;
 mod published;
 mod reopen;
 mod replay;
+mod replayed;
 mod resaved;
 mod sources;
 

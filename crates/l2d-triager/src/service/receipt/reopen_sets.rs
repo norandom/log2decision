@@ -12,8 +12,7 @@ use super::super::ops::{self, ARTIFACT_FIXED_BYTES, Commit, Cost, Done, TALLY_BY
 use super::super::state::{Population, Producer, Retained, Set, SetKind, Snapshot};
 use super::super::wire::{self, Fault, VERSION};
 use super::{
-    Job, ReopenHeader, ReopenTask, ReopenedInputs, ReopenedSet, RetainedRows, damaged,
-    rebuild_allocation,
+    Job, ReopenHeader, ReopenTask, ReopenedInputs, ReopenedSet, RetainedRows, rebuild_allocation,
 };
 
 impl RetainedRows {
@@ -108,12 +107,7 @@ impl RetainedRows {
             let handles: Vec<String> = sets
                 .iter()
                 .map(|set| {
-                    let prefix = match set.kind {
-                        SetKind::Selection => "set",
-                        SetKind::View => "view",
-                        SetKind::Final => "final",
-                    };
-                    wire::handle(prefix, project, &[&snapshot.handle, &set.handle])
+                    wire::handle(set.kind.prefix(), project, &[&snapshot.handle, &set.handle])
                 })
                 .collect();
             for (set, handle) in sets.iter().zip(&handles) {
@@ -135,11 +129,8 @@ impl RetainedRows {
                 .set("output", rows)
                 .set("tables_on_disk", on_disk)
                 .set("index_on_disk", snapshot.scope.index_on_disk());
-            // The source block takes what is attached: a source that is no object (nor
-            // missing) cannot take it.
-            if !matches!(header.json()["source"], Value::Object(_) | Value::Null) {
-                return Err(damaged("the header's source is no JSON object").into());
-            }
+            // The source block takes what is attached: `ReopenHeader::read` refused a
+            // source that is no object (nor missing).
             let mut source_block = header.json()["source"].clone();
             let capabilities = match attached {
                 Some(source) => {
@@ -240,26 +231,35 @@ impl RetainedRows {
                     "counts": listed_set["counts"],
                     "occurrence_counts": listed_set["occurrence_counts"],
                 });
-                let producer = Producer::Retained {
-                    described: set.described,
-                    origin: set.origin.clone(),
-                    judged: set.judged.map(Arc::new),
-                };
                 let handle = handles[index].clone();
+                let over = ReopenedInputs {
+                    saved: &listed_set["inputs"],
+                    inputs: &inputs,
+                    parent: &listed_set["parent"],
+                    population: population.handle(),
+                };
+                let block = &header.json()["allocation"];
                 let allocation = if set.kind == SetKind::Final {
-                    let over = ReopenedInputs {
-                        saved: &listed_set["inputs"],
-                        inputs: &inputs,
-                        population: population.handle(),
-                    };
                     Some(Arc::new(rebuild_allocation(
-                        &header.json()["allocation"],
+                        block,
                         &over,
                         std::mem::take(&mut slots),
                         slot_count,
                     )?))
                 } else {
                     None
+                };
+                // What made it, naming the sets of this session.
+                let producer = Producer::Retained {
+                    described: over.producer(
+                        &listed_set["producer"],
+                        &set.origin,
+                        allocation
+                            .as_deref()
+                            .map(|allocation| (&block["spec"], allocation)),
+                    ),
+                    origin: set.origin.clone(),
+                    judged: set.judged.map(Arc::new),
                 };
                 let result = match &allocation {
                     Some(allocation) => {

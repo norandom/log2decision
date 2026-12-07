@@ -1,0 +1,290 @@
+//! A receipt made by hand, its digests right, is read only where a save writes a set:
+//! a set whose handle is a word of the request is refused, a pool named like a set keeps
+//! its name, and a request with a field a save does not write or operands that are not
+//! the first inputs of the work set are refused. A description that does not read saves
+//! a recipe that says it cannot be replayed. A header that is damaged is refused before
+//! the rows are read, and a judgment whose detail is no object before its record is.
+
+use super::damaged::{candidate, damaged, final_set, host, judged_receipts, parts_of, refusal};
+use super::*;
+
+/// `value` with every string that is `old` replaced by `new`: a set named so wherever
+/// the header names it.
+fn renamed(value: &Value, old: &str, new: &str) -> Value {
+    match value {
+        Value::String(text) if text == old => json!(new),
+        Value::Array(items) => items.iter().map(|item| renamed(item, old, new)).collect(),
+        Value::Object(fields) => Value::Object(
+            fields
+                .iter()
+                .map(|(key, item)| (key.clone(), renamed(item, old, new)))
+                .collect(),
+        ),
+        other => other.clone(),
+    }
+}
+
+/// Where the final work set is among the sets `header` lists.
+fn final_at(header: &Value) -> usize {
+    header["sets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|set| set["kind"] == "final")
+        .unwrap()
+}
+
+/// A set every save names by a handle of its kind, `<kind>-` and 32 hex digits. One
+/// named by a word of the request, by a pool's name or by nothing is no set a save
+/// wrote, wherever the header names it, and is refused before the request is read.
+#[test]
+fn a_set_named_like_a_word_of_the_request_is_refused_as_damaged() {
+    let (host, options) = host();
+    let (parts, receipts) = final_set(&host);
+    let intact = parts.clone().write(&receipts);
+    let header = parts.header();
+    let operands: Vec<String> = header["allocation"]["operands"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|operand| operand.as_str().unwrap().to_string())
+        .collect();
+    let words = [
+        "not_evaluated",
+        "record_id_ascending",
+        "seeded_hash",
+        "general",
+        "",
+    ];
+    let mut found = Vec::new();
+    let mut wanted = Vec::new();
+    for word in words {
+        for operand in &operands {
+            let mut changed = parts.clone();
+            changed.set_header(&renamed(&header, operand, word));
+            let receipt = changed.write(&receipts);
+            found.push((word, refusal(&host, &options, &receipt, &intact)));
+            wanted.push((word, damaged("a set's handle is not one of its kind")));
+        }
+    }
+    assert_eq!(found, wanted);
+}
+
+/// A pool is named by its request, not by a set: one named like an operand keeps its
+/// name through a reopen, a save and the next reopen.
+#[test]
+fn a_pool_named_like_a_set_keeps_its_name_through_a_reopen_and_a_save() {
+    let (host, options) = host();
+    let (mut parts, receipts) = final_set(&host);
+    let mut header = parts.header();
+    let operand = header["allocation"]["operands"][1].clone();
+    let at = final_at(&header);
+    header["allocation"]["spec"]["budget"]["pools"][0]["name"] = operand.clone();
+    header["allocation"]["pools"][0]["name"] = operand.clone();
+    header["sets"][at]["producer"]["budget"]["pools"][0]["name"] = operand.clone();
+    parts.set_header(&header);
+    let mut receipt = json!(parts.write(&receipts));
+    for generation in 1..=2 {
+        let session = second(&host, &options);
+        let opened = session.ok("triager_open", json!({"v": 1, "receipt": receipt}));
+        let overview = session.ok(
+            "triager_inspect",
+            json!({"v": 1, "handle": opened["set"], "view": "overview"}),
+        );
+        let artifact = &overview["artifact"];
+        assert_eq!(
+            artifact["operation"]["budget"]["pools"][0]["name"], operand,
+            "generation {generation}: {}",
+            artifact["operation"]
+        );
+        assert_eq!(
+            artifact["allocation"]["pools"][0]["name"], operand,
+            "generation {generation}"
+        );
+        let again = session.ok("triager_save", json!({"v": 1, "handle": opened["set"]}));
+        receipt = again["receipt"].clone();
+    }
+    let session = second(&host, &options);
+    session.ok("triager_open", json!({"v": 1, "receipt": receipt}));
+}
+
+/// A request is read as a save writes it: a field a save does not write is refused
+/// rather than shown, as are a scope that is not the population the work set was made
+/// in and a score key that names no set the work set was made from.
+#[test]
+fn a_request_that_is_not_as_a_save_writes_it_is_refused_as_damaged() {
+    let (host, options) = host();
+    let (parts, receipts) = final_set(&host);
+    let intact = parts.clone().write(&receipts);
+    let saved = parts.header();
+    let operand = saved["allocation"]["operands"][1].clone();
+    /// A change of the request, given the handle of an operand.
+    type Change = fn(&mut Value, &Value);
+    let cases: [(&str, Change); 5] = [
+        ("a field a save does not write", |spec, operand| {
+            spec["note"] = operand.clone();
+        }),
+        ("a pool's field a save does not write", |spec, operand| {
+            spec["budget"]["pools"][1]["note"] = operand.clone();
+        }),
+        ("a mode a save does not write", |spec, _| {
+            spec["mode"] = json!("view");
+        }),
+        ("a limit that is no whole number", |spec, _| {
+            spec["budget"]["pools"][0]["limit"] = json!(3.0);
+        }),
+        (
+            "a scope that is not where the set was made",
+            |spec, operand| {
+                spec["scope"] = operand.clone();
+            },
+        ),
+    ];
+    let mut found = Vec::new();
+    for (case, change) in cases {
+        let mut header = saved.clone();
+        change(&mut header["allocation"]["spec"], &operand);
+        let mut changed = parts.clone();
+        changed.set_header(&header);
+        let receipt = changed.write(&receipts);
+        found.push((case, refusal(&host, &options, &receipt, &intact)));
+    }
+    let mut header = saved.clone();
+    header["allocation"]["spec"]["budget"]["pools"][0]["order"][0] =
+        json!({"score_desc": "set-0123456789abcdef0123456789abcdef"});
+    let mut changed = parts.clone();
+    changed.set_header(&header);
+    let receipt = changed.write(&receipts);
+    found.push((
+        "a score key of no set",
+        refusal(&host, &options, &receipt, &intact),
+    ));
+    let not_as_saved = damaged("the allocation's request is not as a save writes it");
+    let wanted = vec![
+        ("a field a save does not write", not_as_saved.clone()),
+        ("a pool's field a save does not write", not_as_saved.clone()),
+        ("a mode a save does not write", not_as_saved.clone()),
+        ("a limit that is no whole number", not_as_saved.clone()),
+        ("a scope that is not where the set was made", not_as_saved),
+        (
+            "a score key of no set",
+            damaged("a pool's order does not read"),
+        ),
+    ];
+    assert_eq!(found, wanted);
+}
+
+/// The operands of an allocation are the first inputs of its work set, in their order:
+/// operands given in another order, or one given twice, are refused.
+#[test]
+fn operands_that_are_not_the_first_inputs_of_the_work_set_are_refused_as_damaged() {
+    let (host, options) = host();
+    let (parts, receipts) = final_set(&host);
+    let intact = parts.clone().write(&receipts);
+    let saved = parts.header();
+    let mut found = Vec::new();
+    for case in ["reversed", "twice"] {
+        let mut header = saved.clone();
+        let allocation = &mut header["allocation"];
+        match case {
+            "reversed" => {
+                allocation["operands"].as_array_mut().unwrap().reverse();
+                allocation["names"].as_array_mut().unwrap().reverse();
+            }
+            _ => allocation["operands"][1] = allocation["operands"][0].clone(),
+        }
+        let mut changed = parts.clone();
+        changed.set_header(&header);
+        let receipt = changed.write(&receipts);
+        found.push((case, refusal(&host, &options, &receipt, &intact)));
+    }
+    let refused = damaged("the allocation's operands are not the first inputs of its work set");
+    assert_eq!(
+        found,
+        vec![("reversed", refused.clone()), ("twice", refused)]
+    );
+}
+
+/// The names of an allocation's operands are the keys of its request's `sets`: a name
+/// given twice, one that is no string and one no request takes are refused, so that no
+/// recipe is written whose `sets` hold fewer sets than the work set was allocated over.
+#[test]
+fn operand_names_that_are_not_the_keys_of_a_request_are_refused_as_damaged() {
+    let (host, options) = host();
+    let (parts, receipts) = final_set(&host);
+    let intact = parts.clone().write(&receipts);
+    let saved = parts.header();
+    let first = saved["allocation"]["names"][0].clone();
+    for name in [first, json!(5), json!("gen-1")] {
+        let mut header = saved.clone();
+        header["allocation"]["names"][1] = name.clone();
+        let mut changed = parts.clone();
+        changed.set_header(&header);
+        let receipt = changed.write(&receipts);
+        assert_eq!(
+            refusal(&host, &options, &receipt, &intact),
+            damaged("the allocation's operands are not those of its sets"),
+            "{name}"
+        );
+    }
+}
+
+/// A final work set whose description states a budget that is no object reopens as it
+/// was saved, and its save says that the recipe cannot be replayed rather than write a
+/// call that would be refused.
+#[test]
+fn a_description_that_does_not_read_saves_a_recipe_that_is_not_replayable() {
+    let (host, options) = host();
+    let (mut parts, receipts) = final_set(&host);
+    let mut header = parts.header();
+    let at = final_at(&header);
+    header["sets"][at]["producer"]["budget"] = json!(5);
+    parts.set_header(&header);
+    let receipt = parts.write(&receipts);
+    let session = second(&host, &options);
+    let opened = session.ok("triager_open", json!({"v": 1, "receipt": receipt}));
+    let saved = session.ok("triager_save", json!({"v": 1, "handle": opened["set"]}));
+    assert_eq!(saved["recipe"]["replayable"], false, "{saved}");
+    let reason = saved["recipe"]["reason"].as_str().unwrap();
+    assert!(reason.contains("does not read"), "{reason}");
+    assert!(reason.contains(opened["set"].as_str().unwrap()), "{reason}");
+}
+
+/// The header is read whole before any row: a source that is no object is refused as
+/// such, although a row after it does not read either.
+#[test]
+fn a_source_that_is_no_object_is_refused_before_the_rows_are_read() {
+    let (host, options) = host();
+    let (parts, receipts) = candidate(&host);
+    let intact = parts.clone().write(&receipts);
+    let mut changed = parts;
+    let mut header = changed.header();
+    header["source"] = json!(["private"]);
+    changed.set_header(&header);
+    changed.rows[0] = b"{\"r\":5}".to_vec();
+    let receipt = changed.write(&receipts);
+    assert_eq!(
+        refusal(&host, &options, &receipt, &intact),
+        damaged("the header's source is no JSON object")
+    );
+}
+
+/// A judgment line whose detail is no object is malformed, whatever record it names:
+/// it is refused as such before its record handle is read.
+#[test]
+fn a_judgment_whose_detail_is_no_object_is_refused_before_its_record_is_read() {
+    let (host, options) = host();
+    let (intact, receipt) = judged_receipts(&host);
+    let (mut parts, receipts) = parts_of(&host, &json!(receipt));
+    let at = (parts.preamble["recipe_steps"].as_u64().unwrap()
+        + parts.preamble["entries"].as_u64().unwrap()) as usize;
+    let mut line: Value = serde_json::from_slice(&parts.body[at]).unwrap();
+    assert!(line["judged"][2].is_string(), "{line}");
+    line["judged"][1] = json!("no record");
+    parts.body[at] = line.to_string().into_bytes();
+    let receipt = parts.write(&receipts);
+    assert_eq!(
+        refusal(&host, &options, &receipt, &intact),
+        damaged("a judgment line is malformed")
+    );
+}

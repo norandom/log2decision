@@ -289,23 +289,43 @@ fn score_index(scores: &mut Vec<Arc<Set>>, set: &Arc<Set>) -> usize {
 /// The canonical request: every name replaced by its handle, as the handle of the
 /// final set is derived from it and a receipt records it.
 pub(crate) fn canonical(task: &AllocateTask) -> Value {
-    let handle = |index: usize| json!(task.sets[index].1.handle);
-    let pools: Vec<Value> = task
-        .pools
+    describe_request(
+        task.scope.handle(),
+        &task.expr,
+        task.total,
+        &task.pools,
+        &|index| json!(task.sets[index].1.handle),
+        &|at| json!(task.scores[at].handle),
+    )
+}
+
+/// The canonical request over the population `scope`, with every operand an expression
+/// indexes named by `operand` and every score set a `score_desc` key indexes by
+/// `score`: what [`canonical`] states of a request, and a reopened allocation of the
+/// sets it is reopened as.
+pub(crate) fn describe_request(
+    scope: &str,
+    expr: &Expr,
+    total: u64,
+    pools: &[Pool],
+    operand: &impl Fn(usize) -> Value,
+    score: &impl Fn(usize) -> Value,
+) -> Value {
+    let pools: Vec<Value> = pools
         .iter()
         .map(|pool| {
             let order: Vec<Value> = pool
                 .order
                 .iter()
                 .map(|key| match key {
-                    OrderKey::ScoreDesc(at) => json!({"score_desc": task.scores[*at].handle}),
+                    OrderKey::ScoreDesc(at) => json!({"score_desc": score(*at)}),
                     other => key_name(*other),
                 })
                 .collect();
             let mut described = json!({
                 "name": pool.name,
                 "limit": pool.limit,
-                "from": pool.from.describe(&handle),
+                "from": pool.from.describe(operand),
                 "order": order,
             });
             if let Some(seed) = pool.seed {
@@ -316,10 +336,10 @@ pub(crate) fn canonical(task: &AllocateTask) -> Value {
         .collect();
     json!({
         "mode": "allocate",
-        "scope": task.scope.handle(),
-        "expr": task.expr.describe(&handle),
+        "scope": scope,
+        "expr": expr.describe(operand),
         "budget": {
-            "total": task.total,
+            "total": total,
             "duplicate_rule": "first_pool_wins",
             "shortfall": "leave_unfilled",
             "pools": pools,

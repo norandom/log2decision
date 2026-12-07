@@ -21,8 +21,16 @@ fn handles_in(value: &Value, found: &mut Vec<String>) {
 
 /// What a final work set shows of itself in any session: its ordered members with
 /// their slots, its allocation, and why every original of `ids` has its slot or none,
-/// the handle of the set left out.
+/// the handle of the set and its producer left out. The producer is the request the
+/// set states, which names the sets of the session.
 fn shown(host: &Host, snapshot: &str, f: &str, ids: &[String]) -> Value {
+    let overview = host.ok(
+        "triager_inspect",
+        json!({"v": 1, "handle": f, "view": "overview"}),
+    );
+    let mut request = overview["artifact"]["operation"].clone();
+    request.as_object_mut().unwrap().remove("sets");
+    request["kind"] = json!("allocation");
     let explained: Vec<Value> = ids
         .iter()
         .map(|id| {
@@ -33,7 +41,10 @@ fn shown(host: &Host, snapshot: &str, f: &str, ids: &[String]) -> Value {
             );
             let mut explained = evidence["explanation"][0].clone();
             assert_eq!(explained["handle"], f, "{evidence}");
-            explained.as_object_mut().unwrap().remove("handle");
+            assert_eq!(explained["producer"], request, "{evidence}");
+            let fields = explained.as_object_mut().unwrap();
+            fields.remove("handle");
+            fields.remove("producer");
             explained
         })
         .collect();

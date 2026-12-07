@@ -127,6 +127,15 @@ impl SetKind {
             _ => None,
         }
     }
+
+    /// What the handle of a set of this kind starts with, before its '-'.
+    pub fn prefix(self) -> &'static str {
+        match self {
+            SetKind::Selection => "set",
+            SetKind::View => "view",
+            SetKind::Final => "final",
+        }
+    }
 }
 
 /// An immutable selection or candidate view: the membership of every original of its

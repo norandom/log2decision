@@ -157,6 +157,11 @@ impl ReopenHeader {
             ));
         }
         let public = header["disclosure"]["source_class"] == "public_fixture";
+        // The source block is read here and takes what is attached when the snapshot is
+        // made: a source that is no object (nor missing) is refused before any row.
+        if !matches!(header["source"], Value::Object(_) | Value::Null) {
+            return Err(damaged("the header's source is no JSON object").into());
+        }
         // The source the receipt names, when this host registers it now (task 3.2): an
         // excerpt reads it again, and that read compares the archive's SHA-256 with the
         // receipt's before it uses a byte. A public receipt takes only a source the host
@@ -234,6 +239,20 @@ impl ReopenHeader {
     }
 }
 
+/// Whether `handle` is one the service gives a set or snapshot whose handles start
+/// with `prefix`: the prefix, '-' and 32 lower-case hex digits.
+pub(super) fn is_handle(prefix: &str, handle: &str) -> bool {
+    handle
+        .strip_prefix(prefix)
+        .and_then(|rest| rest.strip_prefix('-'))
+        .is_some_and(|digits| {
+            digits.len() == 32
+                && digits
+                    .bytes()
+                    .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+        })
+}
+
 /// The sets `listed` describes, each after what it was made from, with the run blocks
 /// `issued` gives the issued-batch ones; their records follow the entry names.
 fn describe_sets(listed: &[Value], issued: &Value) -> Result<Vec<Described>, L2dError> {
@@ -248,6 +267,11 @@ fn describe_sets(listed: &[Value], issued: &Value) -> Result<Vec<Described>, L2d
             .as_str()
             .and_then(SetKind::parse)
             .ok_or_else(|| damaged("a set has no kind"))?;
+        // A save names every set by a handle of its kind, never by a word of a request,
+        // and the handle it is reopened under, of the same kind, takes no more bytes.
+        if !is_handle(kind.prefix(), &handle) {
+            return Err(damaged("a set's handle is not one of its kind"));
+        }
         let origin = Origin::parse(&listed_set["origin"])
             .ok_or_else(|| damaged("a set names a producer this server does not know"))?;
         let find = |known: &str| sets.iter().position(|set| set.handle == known);
@@ -272,7 +296,6 @@ fn describe_sets(listed: &[Value], issued: &Value) -> Result<Vec<Described>, L2d
         sets.push(Described {
             handle,
             kind,
-            described: listed_set["producer"].clone(),
             origin,
             parent,
             inputs,

@@ -46,11 +46,12 @@ pub(super) fn status(frame: &mut Frame, bench: &Workbench, area: Rect) {
                 } else {
                     "job"
                 },
-                // A cancel already asked for is shown as such, an input open or not.
-                if !pending.cancel && bench.mode.is_input() {
-                    "Esc leaves the input, a second Esc cancels"
-                } else {
-                    "Esc cancels"
+                // In an input Esc leaves it, and a cancel already asked for is not
+                // offered there again.
+                match (bench.mode.is_input(), pending.cancel) {
+                    (true, false) => "Esc leaves the input, a second Esc cancels",
+                    (true, true) => "Esc leaves the input",
+                    (false, _) => "Esc cancels",
                 }
             ),
             style(WARN),

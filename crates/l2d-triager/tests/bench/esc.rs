@@ -117,7 +117,8 @@ fn esc_in_an_input_leaves_it_first_and_a_second_esc_cancels_the_job() {
 }
 
 /// With a cancel already requested, an input opened meanwhile does not say that a
-/// second Esc cancels: the status line says what it says of a pending cancel.
+/// second Esc cancels, nor that Esc cancels: there Esc leaves the input, and once it is
+/// left the status line says what it says of a pending cancel.
 #[test]
 fn an_input_opened_while_a_cancel_is_pending_does_not_offer_to_cancel_again() {
     let (_dir, mut bench, d) = at_a_minus_b();
@@ -136,8 +137,16 @@ fn an_input_opened_while_a_cancel_is_pending_does_not_offer_to_cancel_again() {
         "the search is open:\n{screen}"
     );
     assert!(
-        screen.contains("· cancel requested · Esc cancels") && !screen.contains("second Esc"),
-        "the pending cancel is shown as before:\n{screen}"
+        screen.contains("· cancel requested · Esc leaves the input")
+            && !screen.contains("Esc cancels")
+            && !screen.contains("second Esc"),
+        "the pending cancel is shown, and what Esc does in the input:\n{screen}"
+    );
+    press(&mut bench, KeyCode::Esc);
+    let screen = bench.render_text(120, 36);
+    assert!(
+        !screen.contains("Enter runs") && screen.contains("· cancel requested · Esc cancels"),
+        "the input is left and the pending cancel is shown as before:\n{screen}"
     );
     bench.settle();
     assert!(notice(&mut bench).contains("Cancelled a in · b in"));

@@ -1,17 +1,20 @@
-//! What a reopened set is made of: the result of a selection or view, and the
-//! allocation of a final work set.
+//! What a reopened set is made of: the result of a selection or view, the producer it
+//! keeps, and the allocation of a final work set.
 
 use std::sync::Arc;
 
 use l2d_core::L2dError;
 use serde_json::{Value, json};
 
-use super::super::allocate::{Allocation, OrderKey, Pool, PoolOutcome, Slot};
-use super::super::membership::{Expr, Tally};
+use super::super::allocate::{
+    ALLOCATION_RULE, Allocation, OrderKey, Pool, PoolOutcome, Slot, describe_request,
+};
+use super::super::membership::{Expr, Tally, check_names};
 use super::super::ops;
-use super::super::state::{Population, Producer, Set, SetKind, Snapshot};
+use super::super::state::{Origin, Population, Producer, Set, SetKind, Snapshot};
 use super::super::wire::{self, VERSION};
 use super::damaged;
+use super::reopen_header::is_handle;
 
 /// A reopened selection or view, as its result states it.
 pub(super) struct ReopenedSet<'a> {
@@ -73,67 +76,98 @@ impl ReopenedSet<'_> {
     }
 }
 
-/// The sets a reopened final work set was allocated over, as its receipt names them and
-/// as they are reopened.
+/// The sets a reopened set was made from, as its receipt names them and as they are
+/// reopened, and the population it is reopened in.
 pub(super) struct ReopenedInputs<'a> {
-    /// The inputs of the final set as the header lists them: their handles when saved.
+    /// The inputs of the set as the header lists them: their handles when saved, each
+    /// one of a set listed before it.
     pub(super) saved: &'a Value,
-    /// The same inputs reopened, in the same order; the operands are the first of them.
+    /// The same inputs reopened, in the same order; the operands of an allocation are
+    /// the first of them.
     pub(super) inputs: &'a [Arc<Set>],
-    /// The handle of the population the final set is reopened in.
+    /// The parent the set was made in as the header lists it: a set's handle, or null
+    /// for the snapshot.
+    pub(super) parent: &'a Value,
+    /// The handle of the population the set is reopened in.
     pub(super) population: &'a str,
 }
 
 impl ReopenedInputs<'_> {
-    /// The handle under which the set the receipt names `saved` is reopened: an operand
-    /// by its place among `operands`, as the expressions read it, another input by its
-    /// place among the inputs.
-    fn reopened(&self, saved: &str, operands: &[&str]) -> Option<&str> {
-        operands
-            .iter()
-            .position(|operand| *operand == saved)
-            .or_else(|| {
-                self.saved
-                    .as_array()?
-                    .iter()
-                    .position(|input| input == saved)
-            })
-            .and_then(|at| self.inputs.get(at))
-            .map(|set| set.handle.as_str())
+    /// The handles of the inputs as the header lists them, as many as `inputs`.
+    fn saved(&self) -> Vec<&str> {
+        self.saved
+            .as_array()
+            .map(|inputs| inputs.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default()
     }
 
-    /// Names every set `value` names by its saved handle by the handle it is reopened
-    /// under, in place: a handle as long as the one it replaces takes no allocation.
-    fn rename(&self, value: &mut Value, operands: &[&str]) {
-        match value {
-            Value::String(text) => {
-                if let Some(handle) = self.reopened(text, operands) {
-                    text.clear();
-                    text.push_str(handle);
-                }
-            }
-            Value::Array(items) => {
-                for item in items {
-                    self.rename(item, operands);
-                }
-            }
-            Value::Object(fields) => {
-                for item in fields.values_mut() {
-                    self.rename(item, operands);
-                }
-            }
-            _ => {}
-        }
+    /// The handle under which the input at `index` is reopened.
+    fn reopened(&self, index: usize) -> Value {
+        json!(self.inputs[index].handle)
     }
+
+    /// The producer of the reopened set, as the receipt describes it in `saved`, naming
+    /// the sets of this session. A view's expression and a final work set's request
+    /// name sets, each by its place among the set's saved inputs, and the set reopened
+    /// at that place takes it; a final work set states the request of its `allocation`,
+    /// whose `spec` the receipt states. Every other producer names no set and is kept
+    /// as saved, as is a description that does not read as a save writes it, such as
+    /// one an earlier session stated: the recipe of its save says that it cannot be
+    /// replayed.
+    pub(super) fn producer(
+        &self,
+        saved: &Value,
+        origin: &Origin,
+        allocation: Option<(&Value, &Allocation)>,
+    ) -> Value {
+        let renamed = match (origin, allocation) {
+            (Origin::Expression, _) => self.expression(saved),
+            (Origin::Allocation, Some((spec, allocation))) if states(saved, spec) => {
+                let mut described = allocation.spec.clone();
+                described["kind"] = json!("allocation");
+                Some(described)
+            }
+            _ => None,
+        };
+        renamed.unwrap_or_else(|| saved.clone())
+    }
+
+    /// A view's producer, `{"kind": "expression", "expr": ...}`, naming the reopened
+    /// inputs; `None` when it does not read over the saved ones. A parsed expression
+    /// is described again as it was read, so one that reads is as a save writes it.
+    fn expression(&self, saved: &Value) -> Option<Value> {
+        let fields = saved.as_object().filter(|fields| fields.len() == 2)?;
+        if fields.get("kind")?.as_str() != Some("expression") {
+            return None;
+        }
+        let expr = Expr::parse(fields.get("expr")?, &self.saved()).ok()?;
+        let renamed = expr.describe(&|index| self.reopened(index));
+        Some(json!({"kind": "expression", "expr": renamed}))
+    }
+}
+
+/// Whether `described` is the producer of a final work set whose request is `spec`:
+/// the request and its kind, as a save writes them.
+fn states(described: &Value, spec: &Value) -> bool {
+    let (Some(described), Some(spec)) = (described.as_object(), spec.as_object()) else {
+        return false;
+    };
+    described.len() == spec.len() + 1
+        && described.get("kind").and_then(Value::as_str) == Some("allocation")
+        && spec
+            .iter()
+            .all(|(field, value)| described.get(field) == Some(value))
 }
 
 /// The allocation of a reopened final work set: the request, the pools and their
 /// counts from the header, the slots from the rows.
 ///
-/// The request names the sets of this session: every handle it names an operand, a
-/// score set or another input by is the one that set is reopened under, and its scope
-/// is the population the set is reopened in. A save writes the request beside the
-/// operands' handles, and the next reopen reads the one with the other.
+/// The request is read as a save writes it, every set it names by its place: an
+/// operand by its place among the operands, which are the first inputs of the final
+/// set, a score set by its place among the inputs. It is then stated again with the
+/// sets reopened at those places and the population the set is reopened in, so that a
+/// save writes it beside the operands' handles of this session. No string of it is
+/// taken for a set by its text alone.
 pub(super) fn rebuild_allocation(
     block: &Value,
     over: &ReopenedInputs<'_>,
@@ -141,26 +175,27 @@ pub(super) fn rebuild_allocation(
     slot_count: usize,
 ) -> Result<Allocation, L2dError> {
     let inputs = over.inputs;
-    let mut spec = block["spec"].clone();
-    let operand_handles: Vec<&str> = block["operands"]
-        .as_array()
-        .map(|handles| handles.iter().filter_map(Value::as_str).collect())
-        .unwrap_or_default();
-    let names: Vec<String> = block["names"]
-        .as_array()
-        .map(|names| {
-            names
-                .iter()
-                .filter_map(|name| name.as_str().map(str::to_string))
-                .collect()
-        })
-        .unwrap_or_default();
-    if operand_handles.len() != names.len() || operand_handles.len() > inputs.len() {
-        return Err(damaged(
-            "the allocation's operands are not those of its sets",
-        ));
+    let saved = over.saved();
+    let spec = &block["spec"];
+    // A save writes a name for every operand: the keys of the request's `sets`, so
+    // every one a name a request takes and no two the same.
+    let unlike = || damaged("the allocation's operands are not those of its sets");
+    let (operand_handles, names) = strings(&block["operands"])
+        .zip(strings(&block["names"]))
+        .filter(|(operands, names)| operands.len() == names.len() && names.len() <= inputs.len())
+        .ok_or_else(unlike)?;
+    let names: Vec<String> = names.into_iter().map(str::to_string).collect();
+    if check_names(names.iter(), names.len()).is_err()
+        || (1..names.len()).any(|at| names[..at].contains(&names[at]))
+    {
+        return Err(unlike());
     }
     // The operands are the first inputs, in the order the expressions index them.
+    if !saved.starts_with(&operand_handles) {
+        return Err(damaged(
+            "the allocation's operands are not the first inputs of its work set",
+        ));
+    }
     let operands: Vec<Arc<Set>> = inputs[..operand_handles.len()].to_vec();
     let expr = Expr::parse(&spec["expr"], &operand_handles)
         .map_err(|_| damaged("the allocation's expression does not read"))?;
@@ -173,21 +208,19 @@ pub(super) fn rebuild_allocation(
         .ok_or_else(|| damaged("the allocation's pools and their counts disagree"))?;
     let mut pools = Vec::with_capacity(listed.len());
     let mut outcomes = Vec::with_capacity(listed.len());
+    // Where the score sets the orders read are among the inputs.
+    let mut scores: Vec<usize> = Vec::new();
     for (pool, counts) in listed.iter().zip(counted) {
-        let order = pool["order"]
+        let keys = pool["order"]
             .as_array()
-            .ok_or_else(|| damaged("a pool has no order"))?
-            .iter()
-            .map(|key| match key.as_str() {
-                Some("seeded_hash") => Some(OrderKey::SeededHash),
-                Some("record_id_ascending") => Some(OrderKey::RecordIdAscending),
-                _ => key
-                    .get("score_desc")
-                    .and_then(Value::as_str)
-                    .map(|_| OrderKey::ScoreDesc(0)),
-            })
-            .collect::<Option<Vec<_>>>()
-            .ok_or_else(|| damaged("a pool's order does not read"))?;
+            .ok_or_else(|| damaged("a pool has no order"))?;
+        let mut order = Vec::with_capacity(keys.len());
+        for key in keys {
+            order.push(
+                order_key(key, &saved, &mut scores)
+                    .ok_or_else(|| damaged("a pool's order does not read"))?,
+            );
+        }
         let pair = |value: &Value| -> (u64, u64) {
             (
                 value["distinct_originals"].as_u64().unwrap_or(0),
@@ -243,6 +276,11 @@ pub(super) fn rebuild_allocation(
     {
         return Err(damaged("the allocation's pools and their counts disagree"));
     }
+    if !as_saved(spec, total, &pools, over.parent) {
+        return Err(damaged(
+            "the allocation's request is not as a save writes it",
+        ));
+    }
     let slots: Vec<Slot> = slots.into_iter().map(|(_, slot)| slot).collect();
     let mut by_row: Vec<(u64, u32)> = slots
         .iter()
@@ -256,11 +294,15 @@ pub(super) fn rebuild_allocation(
             value["occurrences"].as_u64().unwrap_or(0),
         )
     };
-    over.rename(&mut spec, &operand_handles);
-    if let Some(Value::String(scope)) = spec.get_mut("scope") {
-        scope.clear();
-        scope.push_str(over.population);
-    }
+    // As read, so it is the saved request with the sets of this session in its places.
+    let spec = describe_request(
+        over.population,
+        &expr,
+        total,
+        &pools,
+        &|index| over.reopened(index),
+        &|at| over.reopened(scores[at]),
+    );
     Ok(Allocation {
         total,
         spec,
@@ -275,4 +317,69 @@ pub(super) fn rebuild_allocation(
         candidate_unknown: pair(&block["candidate"]["not_evaluated"]),
         deferred: pair(&block["deferred"]),
     })
+}
+
+/// The strings of `listed`; `None` when it is no array or holds another value.
+fn strings(listed: &Value) -> Option<Vec<&str>> {
+    listed.as_array()?.iter().map(Value::as_str).collect()
+}
+
+/// The key of a pool's order that `key` states as a save writes it: `seeded_hash`,
+/// `record_id_ascending`, or `{"score_desc": HANDLE}` with the handle of one of the
+/// `saved` inputs, whose place it takes among `scores`.
+fn order_key(key: &Value, saved: &[&str], scores: &mut Vec<usize>) -> Option<OrderKey> {
+    match key {
+        Value::String(key) if key == "seeded_hash" => Some(OrderKey::SeededHash),
+        Value::String(key) if key == "record_id_ascending" => Some(OrderKey::RecordIdAscending),
+        Value::Object(fields) if fields.len() == 1 => {
+            let handle = fields.get("score_desc")?.as_str()?;
+            let at = saved.iter().position(|input| *input == handle)?;
+            let index = match scores.iter().position(|known| *known == at) {
+                Some(index) => index,
+                None => {
+                    scores.push(at);
+                    scores.len() - 1
+                }
+            };
+            Some(OrderKey::ScoreDesc(index))
+        }
+        _ => None,
+    }
+}
+
+/// Whether `spec` is the request `total` and `pools` state, as a save writes it: the
+/// fields a save writes and no other, its fixed words, its figures as read, and as its
+/// scope the `parent` the set was made in, or a snapshot. Its expressions and order
+/// keys were read from it, and an expression or key that reads is as a save writes it;
+/// so `spec` is what [`describe_request`] states of these parts with the saved handles.
+fn as_saved(spec: &Value, total: u64, pools: &[Pool], parent: &Value) -> bool {
+    fn fields(value: &Value, names: &[&str]) -> bool {
+        value.as_object().is_some_and(|fields| {
+            fields.len() == names.len() && names.iter().all(|name| fields.contains_key(*name))
+        })
+    }
+    const POOL: [&str; 5] = ["name", "limit", "from", "order", "seed"];
+    let budget = &spec["budget"];
+    let listed = budget["pools"].as_array().map_or(&[][..], Vec::as_slice);
+    fields(spec, &["mode", "scope", "expr", "budget", "rule"])
+        && spec["mode"] == "allocate"
+        && spec["rule"] == ALLOCATION_RULE
+        && match parent.as_str() {
+            Some(parent) => spec["scope"] == parent,
+            None => spec["scope"]
+                .as_str()
+                .is_some_and(|scope| is_handle("snap", scope)),
+        }
+        && fields(budget, &["total", "duplicate_rule", "shortfall", "pools"])
+        && budget["total"] == total
+        && budget["duplicate_rule"] == "first_pool_wins"
+        && budget["shortfall"] == "leave_unfilled"
+        && listed.len() == pools.len()
+        && listed.iter().zip(pools).all(|(saved, pool)| {
+            let seeded = pool.seed.is_some();
+            fields(saved, &POOL[..if seeded { 5 } else { 4 }])
+                && saved["name"] == pool.name.as_str()
+                && saved["limit"] == pool.limit
+                && pool.seed.is_none_or(|seed| saved["seed"] == seed)
+        })
 }

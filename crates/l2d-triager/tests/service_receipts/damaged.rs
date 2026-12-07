@@ -13,11 +13,11 @@ use super::*;
 /// A receipt cut into its sections: the preamble, the header, the lines of the recipe,
 /// the entry names and the judgments, the rows and the trailer.
 #[derive(Clone)]
-struct Parts {
-    preamble: Value,
+pub(super) struct Parts {
+    pub(super) preamble: Value,
     header: Vec<u8>,
-    body: Vec<Vec<u8>>,
-    rows: Vec<Vec<u8>>,
+    pub(super) body: Vec<Vec<u8>>,
+    pub(super) rows: Vec<Vec<u8>>,
     trailer: Value,
 }
 
@@ -46,17 +46,17 @@ impl Parts {
         }
     }
 
-    fn header(&self) -> Value {
+    pub(super) fn header(&self) -> Value {
         serde_json::from_slice(&self.header).unwrap()
     }
 
-    fn set_header(&mut self, header: &Value) {
+    pub(super) fn set_header(&mut self, header: &Value) {
         self.header = header.to_string().into_bytes();
     }
 
     /// Writes the receipt into `receipts` with every count and digest made as a save
     /// makes them, and returns its handle.
-    fn write(mut self, receipts: &Path) -> String {
+    pub(super) fn write(mut self, receipts: &Path) -> String {
         self.preamble["header_bytes"] = json!(self.header.len());
         let preamble = self.preamble.to_string().into_bytes();
         // The content takes the header without its lineage.
@@ -106,7 +106,7 @@ impl Parts {
 /// The parts of the receipt `receipt` of `host`, and the directory of its receipts.
 /// Written again unchanged they are the same receipt: the digests are made as a save
 /// makes them.
-fn parts_of(host: &Host, receipt: &Value) -> (Parts, PathBuf) {
+pub(super) fn parts_of(host: &Host, receipt: &Value) -> (Parts, PathBuf) {
     let receipt = receipt.as_str().unwrap();
     let receipts = host.dir.path().join("receipts");
     let path = receipts.join(format!("{receipt}.receipt"));
@@ -117,14 +117,14 @@ fn parts_of(host: &Host, receipt: &Value) -> (Parts, PathBuf) {
     (parts, receipts)
 }
 
-fn host() -> (Host, HostOptions) {
+pub(super) fn host() -> (Host, HostOptions) {
     let entries = auth_entries();
     let options = options(&oracle(&entries, ".log"));
     (Host::new(&entries, options.clone()), options)
 }
 
 /// A candidate receipt of D = A − B with C beside it.
-fn candidate(host: &Host) -> (Parts, PathBuf) {
+pub(super) fn candidate(host: &Host) -> (Parts, PathBuf) {
     let sets = reduce(host);
     let saved = host.ok(
         "triager_save",
@@ -134,7 +134,7 @@ fn candidate(host: &Host) -> (Parts, PathBuf) {
 }
 
 /// A final work set's receipt: the budget of the recipe allocated over D and C.
-fn final_set(host: &Host) -> (Parts, PathBuf) {
+pub(super) fn final_set(host: &Host) -> (Parts, PathBuf) {
     let sets = reduce(host);
     let made = allocate(host, &sets.snapshot, &sets.d, &sets.c);
     let saved = host.ok("triager_save", json!({"v": 1, "handle": made["set"]}));
@@ -144,7 +144,12 @@ fn final_set(host: &Host) -> (Parts, PathBuf) {
 /// What another server says when it reopens `receipt`, which it must refuse; it then
 /// reopens `intact` and counts that one receipt opened: the refused one reopened
 /// nothing and the server goes on.
-fn refusal(host: &Host, options: &HostOptions, receipt: &str, intact: &str) -> (String, String) {
+pub(super) fn refusal(
+    host: &Host,
+    options: &HostOptions,
+    receipt: &str,
+    intact: &str,
+) -> (String, String) {
     let session = second(host, options);
     let refused = session.err("triager_open", json!({"v": 1, "receipt": receipt}));
     let opened = session.ok("triager_open", json!({"v": 1, "receipt": intact}));
@@ -153,7 +158,7 @@ fn refusal(host: &Host, options: &HostOptions, receipt: &str, intact: &str) -> (
     refused
 }
 
-fn damaged(what: &str) -> (String, String) {
+pub(super) fn damaged(what: &str) -> (String, String) {
     (
         "refused".into(),
         format!("the receipt is damaged: {what}; nothing was reopened"),
@@ -298,7 +303,7 @@ fn allocation_counts_that_do_not_add_up_are_refused_as_damaged() {
 
 /// A view of B saved beside an issued batch of B with a judgment: the handle of the
 /// receipt, and of one whose first judgment has a detail that is no object.
-fn judged_receipts(host: &Host) -> (String, String) {
+pub(super) fn judged_receipts(host: &Host) -> (String, String) {
     let snapshot = host.open("private")["snapshot"].clone();
     let b = host.select_filter(snapshot.as_str().unwrap(), "glob", "*login*")["set"].clone();
     let issue = |producer: Value| {

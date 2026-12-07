@@ -6,7 +6,7 @@ use super::*;
 /// A saved policy report as `l2d triage` writes one with an incompatible profile: every
 /// decision is routed to review as unsupported, and the first three hold slots of the
 /// policy's own allocation, so that the route codes of the records differ.
-fn policy_report(source_path: &str, content_sha256: &Value, decided: &[&Orig]) -> Value {
+pub(super) fn policy_report(source_path: &str, content_sha256: &Value, decided: &[&Orig]) -> Value {
     let mut rows: Vec<(String, &Orig)> = decided
         .iter()
         .map(|original| (l2d_store::log_id(source_path, &original.text), *original))

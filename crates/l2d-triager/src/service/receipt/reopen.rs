@@ -4,8 +4,6 @@
 
 use std::path::PathBuf;
 
-use serde_json::Value;
-
 use super::super::membership::States;
 use super::super::ops::{Done, Worker};
 use super::super::state::{Judged, Origin, SetKind};
@@ -20,11 +18,11 @@ pub(crate) struct ReopenTask {
     pub path: PathBuf,
 }
 
-/// One set as the header describes it, with what reopening makes of it.
+/// One set as the header describes it, with what reopening makes of it. Its producer
+/// stays in the header until the set is made, when it names the sets of the session.
 pub(super) struct Described {
     pub(super) handle: String,
     pub(super) kind: SetKind,
-    pub(super) described: Value,
     pub(super) origin: Origin,
     pub(super) parent: Option<usize>,
     pub(super) inputs: Vec<usize>,

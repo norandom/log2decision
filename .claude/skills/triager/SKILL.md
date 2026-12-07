@@ -152,7 +152,13 @@ was committed.
 12. **Replay.** `l2d mcp --replay R` (or the calls in the reopen result's
     `recipe.calls`, with `parent_receipt: R` on the save) runs the recipe against the
     registered source. The same input gives the same `content_sha256`; a changed source
-    gives a new revision whose lineage names R.
+    gives a new revision whose lineage names R. A receipt saved from reopened sets
+    replays the same way: a reopened view or final work set states its expression or
+    request with the sets of the session that reopened it. When `recipe.replayable` is
+    false, `recipe.reason` says why (a set made by a refinement, a model client's
+    judgments or a field/time drill, or a description that does not read, such as one
+    an earlier session stated in a receipt saved before descriptions were renamed), and
+    `--replay` refuses before any call.
 
 ## Reporting
 
