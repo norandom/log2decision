@@ -68,6 +68,9 @@ was committed.
    "ties": "record_id_ascending"}` and `{"kind": "filter", "syntax": "glob", "query":
    "*login*"}`. Report in, out and not evaluated, and the `cost` (archive scans, rows
    scored, reuse). A second rule of the same scorer revision is derived without a read.
+   A set's `revision` identifies its membership only: to tell whether a recommendation
+   changed (a policy report written again, say), compare handles or the producer's
+   `content_sha256`, not revisions.
 3. **Regions first.** `triager_inspect {"view": "regions", "handle": S, "sets":
    {"a": A, "b": B}}`: the eight fully evaluated regions and, apart from them, the
    combinations with a not-evaluated set. Say which region answers the question before

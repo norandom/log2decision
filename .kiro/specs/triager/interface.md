@@ -20,6 +20,8 @@ Every request carries `v: 1`. Handles resolve only within the issuing project an
 | `triager_save` | Candidate view or final-set handle and idempotency key | Durable receipt binding kind, source, parent, evidence and recipe revisions, exact membership and ordering. Candidate receipts retain an unallocated hunt. Final receipts also retain allocation and deferrals. |
 | `triager_job` | Project-owned job handle and `status` or `cancel` | Phase, admitted limits, progress where known, refusal/error details or committed artifact. |
 
+The `revision` a result states for a selection, view or final set identifies its membership only: which originals are in, not evaluated or abstained, whatever made the set. Two sets with the same members have the same revision, although their producers, the per-record evidence (such as a Venn allocation) or the slot order differ. The handle identifies the set with what made it; a Venn selection's handle and producer description bind the policy report's `content_sha256`. To tell whether a recommendation changed, compare handles or that `content_sha256`, not revisions.
+
 ## Walkthrough
 
 The [interaction design](analyst-flow.md) includes an offline, drivable example. Production reductions use their active parent's population as the denominator in both count units. For example, composing `D ∩ C` with `scope=D` measures the share of D kept. The operator can separately request its share of the root. An explicit `refine` on a field or time bucket uses the same parent rule.
