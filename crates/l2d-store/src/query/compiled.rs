@@ -60,7 +60,7 @@ pub fn fold(text: &str) -> String {
 /// of Unicode than the standard library's and lacks the case pairs added since: whole
 /// scripts (Cherokee, Georgian Mtavruli, Osage, Adlam) and single letters inside old
 /// blocks (`ƛ`, ten IPA letters such as `ɡ` and `ɪ`, `Ϳ`, Cyrillic U+0528 to U+052F).
-/// `the_text_index_never_narrows_what_ignoring_case_accepts` in `tests/search.rs`
+/// `the_text_index_never_narrows_what_ignoring_case_accepts` in `tests/search/text_index.rs`
 /// checks every character of Unicode that has a case partner against the index.
 pub fn index_folds_alike(character: char) -> bool {
     fn itself(mut mapped: impl Iterator<Item = char>, character: char) -> bool {
