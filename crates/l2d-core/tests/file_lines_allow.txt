@@ -70,10 +70,6 @@ crates/l2d-eval/src/evaluate.rs 1600
 crates/l2d-eval/src/markscore.rs 475
 crates/l2d-eval/src/report.rs 943
 crates/l2d-eval/tests/evaluate.rs 1087
-crates/l2d-store/src/lib.rs 1550
-crates/l2d-store/src/marks.rs 561
-crates/l2d-store/src/query.rs 1157
-crates/l2d-store/src/vector.rs 509
 crates/l2d-store/tests/marks_memory.rs 458
 crates/l2d-store/tests/marks.rs 1091
 crates/l2d-store/tests/release.rs 932
