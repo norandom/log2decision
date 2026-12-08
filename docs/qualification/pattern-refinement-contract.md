@@ -54,7 +54,7 @@ Single files publish atomically without overwrite. Search/review/export construc
 
 - `crates/l2d-core/tests/refinement.rs`: exact membership/counts, split/merge lineage, invalid split/merge, query differences and escaped Unicode/multiline literals, priority neutrality, stale preview, immutable replay, partial-review preservation, supervised exclusions, corruption/source refusal.
 - `crates/l2d-core/tests/refinement_memory.rs`: native Rust heap during create/split/preview/save/load and refusal before parsing.
-- `crates/l2d-store/tests/marks.rs`: retained mixed review/conflict states and occurrence-only store mutation invalidation.
+- `crates/l2d-store/tests/marks/patterns.rs`: retained mixed review/conflict states and occurrence-only store mutation invalidation.
 - `crates/l2d-cli/tests/discover.rs`: actual binary broad search to reviewed examples without a prewritten regex; human/JSON output, replay, split/merge, generated/edited query previews, explicit two-step review, format-3 receipt export, stale/invalid/low-memory/changed-input refusals; archive-entry scope and store-count refusal.
 
 Execution evidence is recorded under `D:\BuildArtifacts\log2decision\task-1.28`. These fixtures validate the workflow and contracts; they are not deployment qualification of labels or query generalization.
