@@ -28,8 +28,6 @@ crates/l2d-cli/tests/discover.rs 693
 crates/l2d-cli/tests/mark.rs 1170
 crates/l2d-cli/tests/mcp_receipts.rs 485
 crates/l2d-cli/tests/mcp.rs 1152
-crates/l2d-decide/tests/encode_store.rs 1250
-crates/l2d-decide/tests/npu_encode_store.rs 416
 crates/l2d-encoder/src/codec.rs 654
 crates/l2d-encoder/src/encode.rs 685
 crates/l2d-encoder/src/hierarchy.rs 451
