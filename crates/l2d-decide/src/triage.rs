@@ -123,7 +123,7 @@
 //! log; none accumulates across batches. Only `scorer_abstained` and
 //! `unlike_calibration` are longer than the 12 bytes a row holds in place; they are in
 //! [`RESULT_ROW_BYTES`].
-//! `tests/triage_memory.rs` measures the heap against these figures.
+//! `tests/triage_memory/triage_heap.rs` measures the heap against these figures.
 
 mod lists;
 mod result;
@@ -208,7 +208,7 @@ const TRIAGE_COLUMNS: [&str; 12] = [
 /// triage frame's own columns take about 150 (seven String columns at 16 bytes a row,
 /// up to 18 more where a reason is longer than 12 bytes, and the numbers and flags);
 /// and one String column at a time is built from a list of 16 bytes a row. Rounded up.
-/// `tests/triage_memory.rs` holds the heap to it.
+/// `tests/triage_memory/triage_heap.rs` holds the heap to it.
 pub const RESULT_ROW_BYTES: u64 = 256;
 /// Memory per log and scorer beside the primary one: its ratio while the batches run
 /// (8 bytes) and its column of the triage frame (about 5).

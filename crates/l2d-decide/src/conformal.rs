@@ -79,7 +79,7 @@
 //! calibration holds that figure in its memory budget (requirement 12.9); triage does.
 //! [`ConformalCalibrator::load`] itself takes no budget: while it runs it takes about
 //! twice what the calibration then keeps, up to three times for a calibration of many
-//! small groups (measured in `tests/triage_memory.rs`).
+//! small groups (measured in `tests/triage_memory/main.rs`).
 //!
 //! # Abstentions
 //!

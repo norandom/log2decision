@@ -156,7 +156,7 @@ impl ConformalCalibrator {
     ///
     /// An operation that uses a calibration holds this figure in its memory budget
     /// for as long as it runs; triage does ([`crate::triage`]).
-    /// `tests/triage_memory.rs` measures it against the heap of a loaded calibration:
+    /// `tests/triage_memory/main.rs` measures it against the heap of a loaded calibration:
     /// the figure is never below what the heap shows and at most an eighth above (the
     /// most for a calibration of many small groups).
     pub fn held_bytes(&self) -> u64 {

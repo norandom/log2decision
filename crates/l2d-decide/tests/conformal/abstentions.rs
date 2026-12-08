@@ -208,7 +208,7 @@ fn a_scorer_that_abstains_on_every_log_leaves_nothing_to_calibrate_on() {
 }
 
 /// Requirement 12.9: a calibration says how much memory it keeps, so that an operation
-/// that uses it can count it. `tests/triage_memory.rs` measures the figure against the
+/// that uses it can count it. `tests/triage_memory/main.rs` measures the figure against the
 /// heap.
 #[test]
 fn a_calibration_states_the_memory_it_keeps() {
