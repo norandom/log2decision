@@ -1,6 +1,35 @@
 # Handover: npu-log-decision
 
-## 400-line split, in progress (handover 6 December)
+## Where the work stands (handover 8 December, evening)
+
+**State.** `origin/main` == `main` == the commit of this handover; the tree is clean apart from the untracked `.openidea/`, which is not ours. The tag `v0.1.0` is on 0a54a09 and pushed. Since the tag, the work is the 400-line split of the crates after `l2d-triager` (step 10 below holds the record and the method).
+
+**Done since the tag (all reviewed by a fresh reviewer, committed and pushed):**
+- `l2d-core`: C1–C6 (c413160 … 69435e6), 23 files.
+- `l2d-store`: S1–S4 (c48d0f4 … a17467b), 10 files.
+- Method order of split `impl` blocks in the older triager units (ca3cf52): the public pages of `Workbench`, `Workflow` and `Scope` listed their methods in another order since T5–T7, also in v0.1.0; repaired by `mod` line order. Evidence: `D:\BuildArtifacts\log2decision\split-400\impl-order\`.
+- `l2d-decide`: D1 (f7f1afa) `conformal`, `close_enough`, `exploration`; D2 (ab8d2dc) `fill`, `policy`, `triage` (no source file of the crate is left on the allow list); D3 (33ac439) the tests `conformal`, `conformal_csic`, `conformal_fixture`, `close_enough`; D4 (c7c433b) the tests `policy`, `triage`, `triage_memory`. The crate's tests were 154 passed and 8 ignored (162 tests in 18 binaries) before and after every unit.
+
+**Next, in this order:**
+1. **D5**, the last unit of `l2d-decide`: the tests `encode_store.rs` (1250) and `npu_encode_store.rs` (416). Some of these need the NPU: never run an NPU job unasked (one job on the NPU at a time; the owner's word first). `the_session_on_the_npu_is_the_tools_encoder` in `encode_store` is only a compile-time type check and runs. Then add `l2d-decide` to step 10 below (units, hashes, counts, the rules D1–D4 added: see "How a unit is run").
+2. `l2d-baseline` (12 files), `l2d-encoder` (22; hardware tests, same NPU rule), `l2d-eval` (5), `l2d-cli` (16), then `tools/` (12; bring the core leg of `tools/triager-scale/run.py` up to task 3.1 there).
+3. **Left on the allow list: 69 files** — `l2d-decide` 2, `l2d-baseline` 12, `l2d-encoder` 22, `l2d-eval` 5, `l2d-cli` 16, `tools/` 12.
+
+**How a unit is run** (owner decisions of 5 and 7 December; reusable briefs since 8 December):
+- The four briefs are in `D:\BuildArtifacts\log2decision\split-400\briefs\`: `source-unit.md` and `test-unit.md` for the implementer, `source-review.md` and `test-review.md` for the reviewer. They hold every rule of the method, including all the rules the reviews added (step 10 below lists them). A unit's prompt says "read the brief" and adds only the particulars: unit, crate, files with lengths, HEAD, evidence folder `split-400\<UNIT>\`, the crate's state (test counts, doc warnings, ignored tests), and what is particular to the files. A review prompt adds the old → new files and the implementer's declared points as numbered questions.
+- Implementer and reviewer run on Opus high. The implementer leaves the unit uncommitted; a fresh reviewer checks it with its own scripts (based on the previous reviewer's, in `split-400\<UNIT>\review\`). A regroup the review asks for goes back to the same implementer (resume it with a message); a comment or doc line is fixed directly, then fmt, clippy, `file_lines` and the affected tests are run again. Then commit on `main` (`refactor(<crate>): …` for source units, `test(<crate>): …` for test units) and push: the owner gave a standing yes for pushes of reviewed commits whose gates pass; tags are always asked for.
+- Each unit's style findings go to `D:\BuildArtifacts\log2decision\split-400\followups.md`, not into the unit.
+- The machine is shared: another project (`D:\Source\drift-rdp`) runs long cargo jobs. Every cargo run waits until no cargo or rustc process runs and RAM is below 85 % (the laptop kills at 92 %); waits of up to 45 minutes are normal. Never stop a process this work did not start. Logs go under `D:\BuildArtifacts\log2decision\`, never into the repository (two agents left logs in the repository root; both were removed).
+- 42 tracked `.rs` files are LF in the working tree (`core.autocrlf=true`); every file a unit writes is CRLF, and proofs compare content with line endings normalised.
+
+**Waiting for the owner** (asked on 8 December, no answer yet; do nothing about them unasked):
+- Three types whose private documentation pages list methods in another order than before the split, which a `mod` order cannot repair, because the parent keeps a block that came first: `Service` and `flow::query::Compiler` in `l2d-triager`, `LabelledAdapter` in `l2d-core`. Their public pages are as before. Options per type: accept, or move the parent's block into a child module (details in `split-400\followups.md`, section "Impl method order"). Recommendation given: accept.
+- A release run of the eight ignored measurement tests of `l2d-store`'s `store_csic` (they run in another order since S4; by reading no figure depends on it), to confirm the figures the constants of `lib.rs` and `query.rs` cite. It needs the machine to itself.
+- An optional pointer in `.kiro/specs/npu-log-decision/design.md:895` (`encode_into_store` is now in `fill/encode.rs`).
+
+**Files close to the limit** (the next edit needs a cut first): `l2d-store` `tests/store_csic/main.rs` 397 and `csic_searches.rs` 395; `l2d-decide` `src/triage/scoring.rs` 391 (a planned cut is in `followups.md`), `tests/triage/main.rs` 379.
+
+## 400-line split (handover 6 December, kept as the record)
 
 **How we work from now on (owner, 30 November):**
 - `main` is the single source of truth. There are no feature branches and no worktrees: work is committed on `main`.
@@ -14,7 +43,7 @@
 
 **Owner decision of 30 November on tests.** Test functions that do not fit in 400 lines move into real child modules, never `include!`. Every test keeps its name, and its path may gain one module segment. An integration test becomes `tests/<name>/main.rs` with modules, so it stays one test binary.
 
-**State.** The triager split is finished: `main` holds task 3.4 (ea051de), the guard and the split units T1–T8b, and no `l2d-triager` file is left on the allow list. `origin/main` is at 9be5df1 (pushed 6 December); the commits after it are local, and each push needs the owner's yes.
+**State on 6 December.** The triager split is finished: `main` holds task 3.4 (ea051de), the guard and the split units T1–T8b, and no `l2d-triager` file is left on the allow list. (The push rule of that day was replaced on 7 December: see the section above.)
 - **Guard (39203a0).** `crates/l2d-core/tests/file_lines.rs` fails on any `.rs` file under `crates/` or `.py` file under `tools/` that is longer than 400 lines.
   - `file_lines_allow.txt` lists the files that were longer when the limit was set, with their length then (157 at the start).
   - A listed file may shrink but not grow. Its line is removed once it is split, and no line is ever added.
@@ -69,8 +98,8 @@
     - **`l2d-store`: done on 8 December.** 10 files left the allow list in four units, each split by an implementer, checked by a fresh reviewer and committed: S1 (c48d0f4) `lib`, `query`, `marks`, `vector`; S2 (da3521e) the tests `marks`, `marks_memory`, `release`; S3 (ac7c117) the tests `search`, `store`; S4 (a17467b) the test `store_csic`. The crate's tests were 101 passed and 8 ignored before and after every unit (109 tests in 8 binaries); 105 tests gained one module segment in S2 to S4. Scripts, logs and reviews: `D:\BuildArtifacts\log2decision\split-400\S1..S4\`.
       - The eight ignored measurement tests of `store_csic` were not run after the split. Under `--test-threads=1` five of them run at another place in the order than before; by reading, no printed figure depends on the order (commit message of a17467b). A release run on request would confirm the figures the constants of `lib.rs` and `query.rs` cite.
       - `tests/store_csic/main.rs` (397 lines) and `csic_searches.rs` (395, one measurement test of 387 lines) are close to the limit: the next edit to either needs a cut first.
-    - **Left on the allow list (82 files):** `l2d-decide` 15, `l2d-baseline` 12, `l2d-encoder` 22, `l2d-eval` 5, `l2d-cli` 16, `tools/` 12. Next is `l2d-decide`.
-    - **Not yet checked:** whether the triager units T1–T8b and C1's `LabelledAdapter` keep the order of the methods of a split `impl` in the rendered documentation (the rule below was found in C2). It concerns documentation pages only.
+    - **`l2d-decide`: in progress** (D1–D4 done on 8 December, D5 next; see the section at the top).
+    - **Checked on 8 December** (ca3cf52): the order of the methods of split `impl` blocks in the triager units T1–T7 and C1. Three public pages were repaired by `mod` order; three private pages wait for the owner (see the top).
     - **Rules the reviews of these units added to the method above:**
       - The children that hold the blocks of a split `impl` are declared in the order the blocks had. rustdoc lists inherent methods in the order of the `mod` declarations, and rustfmt sorts a group of `mod` lines; so either the child names sort in block order, or the `mod` lines stand in groups divided by a blank line, with a comment that says why. A module's own `impl` blocks are listed after those of its child modules, so a parent cannot keep a block that came before a child's.
       - Intra-doc links of moved comments must resolve on every target. Where a moved comment links a name its new file does not use, the file imports it under `#[cfg(doc)]` with the comment `// Named by intra-doc links only.` Links and imports of code that is configured out on Windows are checked by reading, because only Windows is built here.
@@ -81,6 +110,9 @@
       - A section banner never stands above a test that came from another section. Tests that leave their section go to a module without that banner whose doc names the section (S3).
       - A comment on a module name or an order claims only what the evidence of the unit shows (S2, S4).
       - Helpers that several test modules use and `main.rs` has no room for go to one helper module, widened to `pub(super)` and imported into `main.rs` (S4, `shared`).
+      - A type whose `impl` is cut has all its blocks in child modules; the struct may stay in the parent, where children reach its private fields (D1, D2).
+      - A test may stay in `main.rs` when that is forced or keeps a measured start order, with a comment that gives the real reason (D3, `conformal_csic`, `close_enough`).
+      - A flaw in moved code moves as it is and is recorded, never repaired in the move (D4, the joined banner of `triage_memory`).
       - Style findings of a unit are recorded in `D:\BuildArtifacts\log2decision\split-400\followups.md` and not applied in it.
 
 **Open follow-ups** (the list is `D:\BuildArtifacts\log2decision\split-400\followups.md`), all after the tag: receipts saved from reopened sets before 7 December stay unreplayable (they could be mapped through `retained_from.handle`); a rule refused on reopen does not say which rule; and style items that were left out because they are larger or touch drop points.
