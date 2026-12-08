@@ -95,7 +95,7 @@ group and decision results remain held until the caller drops them and releases
 their reservation. Callers also hold already-loaded inputs and NPU session memory
 (`SESSION_BYTES`, currently a conservative 1 GiB estimate).
 
-`tests/close_enough.rs` exercises a real SQLite store, saved/reloaded MarkSet
+`tests/close_enough/` exercises a real SQLite store, saved/reloaded MarkSet
 scorer, grouping/deselection, near/far evidence, duplicate/conflict exclusion,
 background isolation, primary/opposite symmetry, template refusal, compatible
 and incompatible calibration, stale snapshots, profile/memory refusals and

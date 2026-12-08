@@ -4,7 +4,7 @@
 //!
 //! Two heaps are read. This test binary counts every allocation of the Rust side (a
 //! counting global allocator around the system allocator, as
-//! `l2d-decide/tests/conformal_csic.rs` does). SQLite allocates through the C runtime,
+//! `l2d-decide/tests/conformal_csic/main.rs` does). SQLite allocates through the C runtime,
 //! which that counter does not see; its own counter (`sqlite3_memory_highwater`) is read
 //! for it. The page cache, the text index and the statements are all in that figure.
 //!

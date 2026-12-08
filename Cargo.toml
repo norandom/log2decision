@@ -161,7 +161,7 @@ ndarray = { version = "0.16", default-features = false, features = ["std"] }
 # The conformal calibration layer (requirement 11) has no dependency of its own: it is
 # own code in `l2d-decide` (`conformal.rs`). Task 1.13 used the crate
 # `conformal-prediction` =2.0.1 for the p-value count; task 1.18 replaced it (owner
-# decision of 2026-11-12), and `l2d-decide/tests/conformal_fixture.rs` holds the results
+# decision of 2026-11-12), and `l2d-decide/tests/conformal_fixture/` holds the results
 # to what that crate gave. With the entry, `conformal-prediction`, `lean-agentic` 0.1.0
 # and the second `ndarray` (0.17.2) left `Cargo.lock`. `rand` 0.8.8 with `rand_chacha`
 # 0.3.1 and `rand_core` 0.6.4 stay in the lock file for the tests of `l2d-baseline` only

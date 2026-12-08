@@ -65,7 +65,7 @@
 //! Task 1.13 took the count from the crate `conformal-prediction` 2.0.1, which scanned
 //! a second copy of each list. Count and arithmetic are the same, so p-values, label
 //! sets, revisions and saved files are those of task 1.13;
-//! `tests/conformal_fixture.rs` compares them with files written by that code.
+//! `tests/conformal_fixture/recorded.rs` compares them with files written by that code.
 //!
 //! # Memory
 //!
@@ -222,7 +222,7 @@ pub const GROUP_INDEX_ENTRY_BYTES: usize = 96;
 /// copies each distinct group key and takes most of the peak. The figure was set in
 /// task 1.13, when every value was kept twice more (32 bytes kept and 24 while a list
 /// was built); task 1.18 left it as it was, so it now leaves more room.
-/// `tests/conformal_csic.rs` asserts that the heap a calibration takes stays within it.
+/// `tests/conformal_csic/main.rs` asserts that the heap a calibration takes stays within it.
 pub fn estimated_bytes(points: u64, group_bytes: u64) -> u64 {
     ESTIMATE_FIXED_BYTES
         .saturating_add(points.saturating_mul(ESTIMATE_BYTES_PER_POINT))

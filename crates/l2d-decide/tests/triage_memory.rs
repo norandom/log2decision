@@ -2,7 +2,7 @@
 //! (task 1.10; requirements 12.6, 12.9), and triage of HTTP CSIC 2010 on request.
 //!
 //! This test binary counts every heap allocation of the process (a counting global
-//! allocator around the system allocator), as `conformal_csic.rs` does.
+//! allocator around the system allocator), as `conformal_csic/main.rs` does.
 //!
 //! The CSIC measurement runs on request only, in release mode:
 //!
