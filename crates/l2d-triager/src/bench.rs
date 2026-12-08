@@ -14,15 +14,20 @@
 //! and resize can be written to a trace (JSON lines) that keeps layout and drawing time
 //! apart from the time of the calls.
 
-mod apply;
-mod browse;
+// Declared in the order the blocks of `impl Workbench` had when they were one, which
+// rustdoc lists them in; the blank lines keep rustfmt from sorting them.
 mod draw;
 mod frame;
-mod jobs;
-mod keys;
 mod op;
 mod open;
 mod start;
+
+mod jobs;
+
+mod apply;
+mod keys;
+
+mod browse;
 mod values;
 
 use std::collections::VecDeque;

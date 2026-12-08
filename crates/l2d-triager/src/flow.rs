@@ -1,10 +1,13 @@
 //! Immutable analyst views over a bounded, retained evidence projection.
 
 mod allocate;
-mod navigate;
 mod open;
 pub(crate) mod query;
 mod view;
+
+// Declared after `open`: rustdoc lists the blocks of `impl Workflow` in declaration
+// order, and the methods of `navigate` came after those of `open` when they were one.
+mod navigate;
 
 use l2d_core::MemoryBudget;
 use l2d_core::selections::{SearchQuery, compile};

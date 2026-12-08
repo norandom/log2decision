@@ -26,10 +26,13 @@
 
 mod index;
 mod join;
-mod lookup;
 mod manifest;
 mod open;
 mod source;
+
+// Declared last: rustdoc lists the blocks of `impl Scope` in declaration order, and the
+// methods of `lookup` came after those of `open` when they were one block.
+mod lookup;
 
 use std::path::PathBuf;
 
