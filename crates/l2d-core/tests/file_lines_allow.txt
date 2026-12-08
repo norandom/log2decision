@@ -28,9 +28,6 @@ crates/l2d-cli/tests/discover.rs 693
 crates/l2d-cli/tests/mark.rs 1170
 crates/l2d-cli/tests/mcp_receipts.rs 485
 crates/l2d-cli/tests/mcp.rs 1152
-crates/l2d-decide/src/close_enough.rs 995
-crates/l2d-decide/src/conformal.rs 1889
-crates/l2d-decide/src/exploration.rs 425
 crates/l2d-decide/src/fill.rs 785
 crates/l2d-decide/src/policy.rs 1162
 crates/l2d-decide/src/triage.rs 1225
