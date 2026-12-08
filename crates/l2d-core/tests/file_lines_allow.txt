@@ -28,10 +28,6 @@ crates/l2d-cli/tests/discover.rs 693
 crates/l2d-cli/tests/mark.rs 1170
 crates/l2d-cli/tests/mcp_receipts.rs 485
 crates/l2d-cli/tests/mcp.rs 1152
-crates/l2d-core/src/zip_directory.rs 451
-crates/l2d-core/src/zip_input.rs 2469
-crates/l2d-core/src/zip_input/parallel.rs 592
-crates/l2d-core/src/zip_spill.rs 913
 crates/l2d-core/tests/csic2010.rs 645
 crates/l2d-core/tests/input_adapters.rs 1499
 crates/l2d-core/tests/marks_memory.rs 489
