@@ -2,7 +2,7 @@
 //! phrase (its text index) or a regular expression (its logs read in batches) stays
 //! within the memory limit (task 1.21, owner decision of 2026-11-16).
 //!
-//! Two heaps are read, as in `store_csic.rs`: the Rust side through a counting global
+//! Two heaps are read, as in `store_csic/main.rs`: the Rust side through a counting global
 //! allocator, and SQLite's through its own counter (`sqlite3_memory_highwater`), since
 //! SQLite allocates through the C runtime. For each shape a ladder of memory limits is
 //! tried; whether the marking completes or is refused, the growth of the Rust heap at its

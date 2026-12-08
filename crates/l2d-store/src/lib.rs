@@ -177,7 +177,7 @@ pub const VECTOR: &str = "vector";
 /// frame and whatever its texts are: the page cache of the connection
 /// ([`CACHE_BYTES`]) and what SQLite needs on top while a transaction is written.
 ///
-/// Measured on the reference host (`tests/store_csic.rs`): adding the 25,608 distinct
+/// Measured on the reference host (`tests/store_csic/add.rs`): adding the 25,608 distinct
 /// logs of HTTP CSIC 2010 (the longest text has 891 bytes) with 128-dimension
 /// vectors in one transaction, which writes a file of 45.7 MiB, SQLite's own heap
 /// (`sqlite3_memory_highwater`) peaked at 8.5 MiB. It does not grow with the number of
@@ -199,7 +199,7 @@ pub const ADD_FIXED_BYTES: u64 = 16 * 1024 * 1024;
 /// far more than is used.
 ///
 /// Measured on the reference host in release mode (`long_texts_measured` in
-/// `tests/store_csic.rs`): the peak of SQLite's heap (`sqlite3_memory_highwater`) when
+/// `tests/store_csic/text_heap.rs`): the peak of SQLite's heap (`sqlite3_memory_highwater`) when
 /// one long text is added among 200 short ones, in bytes per byte of the long text.
 ///
 /// | Text | 64 KiB | 256 KiB | 1 MiB | 8 MiB |
@@ -257,7 +257,7 @@ pub const MAX_TEXT_BYTES: u64 = 1024 * 1024;
 /// could give back what it took (see [`Store::retained_bytes`]).
 ///
 /// Three things are in it, measured on the reference host in release mode
-/// (`retained_memory_measured` in `tests/store_csic.rs`): the connection itself with
+/// (`retained_memory_measured` in `tests/store_csic/text_heap.rs`): the connection itself with
 /// its schema and the statements of the text index, 0.09 to 0.13 MiB; no page cache,
 /// which is released at the end of every add; and the table of the text index for the
 /// longest text indexed since the connection was opened, which is at most 32 bytes per

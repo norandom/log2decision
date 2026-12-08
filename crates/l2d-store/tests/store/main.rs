@@ -6,7 +6,7 @@
 //! The tests read the database file themselves, through their own SQLite connection,
 //! which also pins the schema as built. The search operations of task 1.9 are tested in
 //! the `search` test binary (`search/main.rs` and its modules).
-//! The measurements on HTTP CSIC 2010 are in `store_csic.rs` and run on request.
+//! The measurements on HTTP CSIC 2010 are in `store_csic/` and run on request.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

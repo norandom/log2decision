@@ -4,7 +4,7 @@
 //! Synthetic logs with synthetic vectors (no encoder exists yet) and the mini fixture;
 //! everything is written below the system temporary directory. Every result is compared
 //! with a plain scan or a brute-force distance computation done here. The measurements
-//! (heap against what was asked, HTTP CSIC 2010) are in `store_csic.rs`.
+//! (heap against what was asked, HTTP CSIC 2010) are in `store_csic/`.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};

@@ -157,7 +157,7 @@ pub const QUERY: &str = "query";
 /// the page cache of the connection ([`crate::CACHE_BYTES`]) and the statements.
 ///
 /// Measured on the reference host in release mode (`csic_searches_measured` in
-/// `tests/store_csic.rs`): over the 25,608 logs of HTTP CSIC 2010 with 128-dimension
+/// `tests/store_csic/csic_searches.rs`): over the 25,608 logs of HTTP CSIC 2010 with 128-dimension
 /// vectors, SQLite's heap (`sqlite3_memory_highwater`) peaked at 8.4 MiB in the
 /// searches without a phrase, which is the filled page cache. What the text index and
 /// the reading of texts take is held on top ([`PHRASE_BYTE_BYTES`],
@@ -189,7 +189,7 @@ pub const PHRASE_BYTE_BYTES: u64 = 128 * 1024;
 /// three characters is its own piece).
 ///
 /// Measured on the reference host (`index_piece_selectivity_measured` in
-/// `tests/store_csic.rs`): 182 phrases of 24 characters cut from the logs of HTTP CSIC
+/// `tests/store_csic/text_index.rs`): 182 phrases of 24 characters cut from the logs of HTTP CSIC
 /// 2010 (from the start, the middle and the end of a log), and how many of the 25,608
 /// logs the index leaves to be read, by what it is given:
 ///
@@ -228,7 +228,7 @@ pub const MAX_INDEX_PIECES: usize = 4;
 /// place, so each list is as long as the text, and the buffer it is read into doubles
 /// as it grows: a text just above a power of two takes twice its length per list.
 /// Measured on the reference host in release mode (`index_piece_memory_measured` in
-/// `tests/store_csic.rs`): the peak of SQLite's heap, in MiB, for pieces that occur in
+/// `tests/store_csic/text_index.rs`): the peak of SQLite's heap, in MiB, for pieces that occur in
 /// one long text stored among 200 short ones, by the kind and length of that text and
 /// by the characters given to the index:
 ///
