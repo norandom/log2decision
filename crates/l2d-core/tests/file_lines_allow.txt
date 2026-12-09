@@ -1,6 +1,5 @@
 # Files over the 400-line limit when it was set (27 November 2026), with their length then.
 # A listed file may shrink but not grow; remove its line once it is split. See file_lines.rs.
-crates/l2d-baseline/src/scorer.rs 2147
 crates/l2d-baseline/tests/hashing.rs 584
 crates/l2d-baseline/tests/logreg.rs 1051
 crates/l2d-baseline/tests/markscore_memory.rs 700
