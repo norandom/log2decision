@@ -81,7 +81,7 @@
 //! Measured on HTTP CSIC 2010 (25,608 rows, release build): keep is estimated at
 //! 161.6 MiB, the heap grows by 154.0 MiB at its peak and the working set of the process
 //! by 128 MiB; isolate is estimated at 193.6 MiB against 179.5 MiB of heap and 152 MiB
-//! of working set. `tests/scorer_csic.rs` asserts on every run that the heap a fit
+//! of working set. `tests/scorer_csic/measurements.rs` asserts on every run that the heap a fit
 //! takes stays within its estimate.
 //!
 //! # Saved form

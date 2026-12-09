@@ -3,7 +3,7 @@
 //! endpoints of HTTP CSIC 2010 (requirement 11).
 //!
 //! This test binary counts every heap allocation of the process (a counting global
-//! allocator around the system allocator), as `l2d-baseline/tests/scorer_csic.rs` does.
+//! allocator around the system allocator), as `l2d-baseline/tests/scorer_csic/main.rs` does.
 //!
 //! The CSIC evaluation runs on request only, in release mode:
 //!

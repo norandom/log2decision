@@ -55,7 +55,7 @@ use l2d_eval::split::{Folds, units};
 use serde_json::{Value, json};
 
 // ---------------------------------------------------------------------------------------
-// The heap of the process, counted (as in `l2d-baseline/tests/scorer_csic.rs`)
+// The heap of the process, counted (as in `l2d-baseline/tests/scorer_csic/main.rs`)
 // ---------------------------------------------------------------------------------------
 
 struct Counting;

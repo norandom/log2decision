@@ -16,7 +16,7 @@ pub const DEFAULT_MAX_ITER: u32 = 1_000;
 /// Default bound on the gradient norm of the summed loss.
 ///
 /// Measured on HTTP CSIC 2010 (25,608 distinct texts, 65,536 buckets, `l2` 1.0, release
-/// build, `tests/scorer_csic.rs`):
+/// build, `tests/scorer_csic/measurements.rs`):
 ///
 /// | Tolerance | keep | strip | isolate | Largest ratio change against `1e-6` |
 /// |-----------|------|-------|---------|--------------------------------------|
