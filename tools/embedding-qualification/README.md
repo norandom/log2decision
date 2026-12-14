@@ -20,8 +20,9 @@ cargo test --release -p l2d-encoder --test npu_embedding_export -- --ignored --n
 ```
 
 It writes `csic.f32`, `csic.jsonl`, `probes.f32`, `probes.jsonl` and `export.json` to
-`L2D_EXPORT_DIR` (the layout is in the header of
-`crates/l2d-encoder/tests/npu_embedding_export.rs`, and so are the probe texts).
+`L2D_EXPORT_DIR`. The layout is in the header of
+`crates/l2d-encoder/tests/npu_embedding_export/main.rs`. The probe texts are in
+`crates/l2d-encoder/tests/npu_embedding_export/probe_corpus.rs`.
 
 ## Step 2: the pictures and figures (Python through `uv`)
 

@@ -95,7 +95,7 @@ uv run python hg_run.py variant --name entropy-jitter --patcher entropy-jump --b
 ./hg_variant.ps1 -Name entropy-jitter -Patcher entropy-jump -More '--boundary-drop', '0.15'
 # 4. Reference rows: the published encoder's vectors, random unit vectors, the baseline
 uv run python hg_run.py reference
-# 5. The files of the NPU test (crates\l2d-encoder\tests\npu_hierarchical_gate.rs), and,
+# 5. The files of the NPU test (crates\l2d-encoder\tests\npu_hierarchical_gate\), and,
 #    after that test ran, the comparison of its vectors with the 8-bit reference
 uv run python hg_run.py npu-fixture --variant entropy-s0
 uv run python hg_run.py npu-compare --variant entropy-s0
@@ -135,7 +135,7 @@ uv run python hg17_run.py determinism --fold 0 --seed 0 --variant mask
 # The published encoder and the baseline scorer on the same folds; the summary
 uv run python hg17_run.py refs
 uv run python hg17_run.py summary
-# NPU: the fixture of crates\l2d-encoder\tests\npu_hierarchical_gate.rs (layout
+# NPU: the fixture of crates\l2d-encoder\tests\npu_hierarchical_gate\fixture.rs (layout
 # "positions"), then, after that test ran, the comparison; eval again to add the NPU rows
 uv run python hg17_run.py npu-fixture --fold 0 --seed 0 --variant mask
 uv run python hg17_run.py npu-compare --fold 0 --seed 0 --variant mask

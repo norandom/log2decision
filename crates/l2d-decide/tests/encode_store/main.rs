@@ -3,7 +3,7 @@
 //!
 //! No model is run here, on any provider. The encoder behind the seam
 //! ([`l2d_decide::LogEncoder`]) is the encoder crate's own `ImageEncoder` around a formula
-//! of this file (as in `l2d-encoder/tests/encoder_session.rs`), with an identity and a
+//! of this file (as in `l2d-encoder/tests/encoder_session/image_encoding.rs`), with an identity and a
 //! runtime release the test makes up. The dimensions are 4 and 6, the inputs 8 and 12
 //! bytes, in both input modes: nothing here or in the code under test knows the published
 //! encoder. The run on the device is in `npu_encode_store/on_the_npu.rs`, on request.

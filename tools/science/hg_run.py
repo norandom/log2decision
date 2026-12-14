@@ -273,7 +273,7 @@ def write_export(out: str, split: hg.Split, probe_rows: list[dict], probe_lines:
                  csic_vectors: np.ndarray, probe_vectors: np.ndarray, csic_patches, probe_patches,
                  record: dict) -> None:
     """The directory layout the qualification scripts read (header of
-    `crates/l2d-encoder/tests/npu_embedding_export.rs`)."""
+    `crates/l2d-encoder/tests/npu_embedding_export/main.rs`)."""
     os.makedirs(out, exist_ok=True)
     l2dsci.l2n(csic_vectors).astype("<f4").tofile(os.path.join(out, "csic.f32"))
     l2dsci.l2n(probe_vectors).astype("<f4").tofile(os.path.join(out, "probes.f32"))
