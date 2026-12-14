@@ -12,12 +12,14 @@
 - `l2d-baseline`: B1 (3509c4c) `redact`, `markscore`, `logreg`; B2 (bab1ea6) `scorer` (no source file of the crate is left on the allow list). The crate's tests were 132 passed and 7 ignored (139 tests in 13 binaries) before and after both units; its public rustdoc build has no warning, its private build one, unmoved.
 - `l2d-baseline` tests: B3 (24c2b40) split the scorer tests. B4 (5d6962b) split the redact and markscore tests. B5 (a6873be) split hashing, logreg and markscore_memory. Every Rust file in this crate now meets the 400-line limit. Across B4 and B5, the 13 integration binaries retained all 139 tests, with 132 passing and seven ignored. Evidence is in `split-400/B4/dec14` and `split-400/B5/dec14`.
 
+- `l2d-encoder` (6e45396) split eight source files and fourteen integration-test or support files. The largest resulting files have 399 lines. Four runs on each side gave 162 passed, 24 ignored and one filtered host-device query. The reviewer checked 597 function bodies and the rendered public API. Evidence is in `split-400/encoder-20261214/`.
+
 **Next, in this order:**
 
-1. Split the 22 remaining files in `l2d-encoder`. Hardware tests require owner approval.
-2. Continue with `l2d-eval` (5), `l2d-cli` (16), then `tools/` (12, including the core leg of `tools/triager-scale/run.py` for task 3.1).
+1. Split the five remaining files in `l2d-eval`.
+2. Continue with `l2d-cli` (16), then `tools/` (12, including the core leg of `tools/triager-scale/run.py` for task 3.1).
 
-The allow list has 55 entries. All belong to those four groups.
+The allow list has 33 entries. All belong to those three groups.
 
 **How a unit is run** (owner decisions of 5 and 7 December; reusable briefs since 8 December):
 - The four briefs are in `D:\BuildArtifacts\log2decision\split-400\briefs\`: `source-unit.md` and `test-unit.md` for the implementer, `source-review.md` and `test-review.md` for the reviewer. They hold every rule of the method, including all the rules the reviews added (step 10 below lists them). A unit's prompt says "read the brief" and adds only the particulars: unit, crate, files with lengths, HEAD, evidence folder `split-400\<UNIT>\`, the crate's state (test counts, doc warnings, ignored tests), and what is particular to the files. A review prompt adds the old → new files and the implementer's declared points as numbered questions.
