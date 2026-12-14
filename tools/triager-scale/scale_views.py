@@ -74,34 +74,61 @@ def warm(server, handles, oracle):
     }
 
 
+def projection_estimates(server, handles):
+    """The core fixture has no projections. Inspecting it offers an explicit rescan."""
+    snapshot = handles["snapshot"]
+    before = server.overview(snapshot)
+    results = {}
+    for view, options in (("histogram", {}), ("fields", {"field": "host"})):
+        result = server.ok("triager_inspect", {"v": 1, "handle": handles["d"], "view": view, **options})
+        check(result["status"], "projection_missing", f"{view} on an unprojected set")
+        check(result["estimate"]["archive_scans"], 1, f"{view} estimates one scan")
+        for counter in ("archive_scans", "index_rows_read", "rows_scored"):
+            check(result["cost"][counter], 0, f"{view} estimate cost: {counter}")
+        check(result["rescan"]["tool"], "triager_open", f"{view} rescan tool")
+        rescan = result["rescan"]["args"]
+        check(rescan["snapshot"], snapshot, f"{view} rescan snapshot")
+        declarations = rescan["projections"]
+        if view == "fields":
+            check(declarations.get("fields"), [{"name": "host", "from": "kv"}], "host field rescan")
+        else:
+            check(declarations.get("time"), {"from": "text", "format": "iso8601", "timezone": "UTC"},
+                  "leading timestamp rescan")
+        results[view] = result
+    after = server.overview(snapshot)
+    check(after["activity"], before["activity"], "projection estimates start no jobs and do no work")
+    check(after["session"]["unsupported_refusals"], before["session"]["unsupported_refusals"],
+          "projection estimates are served")
+    return results
+
+
 def refusals(server, handles):
-    """The optional operations this revision refuses, each with its code."""
+    """Distinguish unsupported operations from drills that need a projection."""
     snapshot, d = handles["snapshot"], handles["d"]
-    # Saving, reopening, allocating and the `state` selector are served since task 2.2.
-    asked = [
-        ("triager_refine", {"v": 1, "set": handles["b"], "action": {"kind": "field"}}),
+    unsupported = [
         ("triager_select", {"v": 1, "scope": snapshot, "producer": {
             "kind": "recommend", "method": "local_model"}}),
-        ("triager_refine", {"v": 1, "set": handles["b"], "action": {"kind": "time"}}),
-        ("triager_inspect", {"v": 1, "handle": d, "view": "histogram"}),
-        ("triager_inspect", {"v": 1, "handle": d, "view": "fields"}),
         ("triager_inspect", {"v": 1, "handle": d, "view": "lineage"}),
         ("triager_inspect", {"v": 1, "handle": d, "view": "records",
                              "sort": ["score_desc", "record_id_ascending"]}),
     ]
+    asked = [(tool, arguments, "unsupported_operation") for tool, arguments in unsupported]
+    for action in ({"kind": "field", "field": "host", "missing": True},
+                   {"kind": "time", "no_time": True}):
+        asked.append(("triager_refine", {"v": 1, "set": handles["b"], "action": action},
+                      "projection_missing"))
     before = server.overview(snapshot)
     found = []
-    for tool, arguments in asked:
+    for tool, arguments, code in asked:
         payload, error, _ = server.tool(tool, arguments, "refused")
         check(error, True, f"{tool} is refused")
-        found.append({"tool": tool, "asked": json.dumps(arguments)[:120],
-                      "code": payload["error"]["code"],
+        check(payload["error"]["code"], code, f"{tool} refusal code")
+        found.append({"tool": tool, "asked": json.dumps(arguments)[:120], "code": code,
                       "message": payload["error"]["message"][:160]})
     after = server.overview(snapshot)
     check(after["session"]["unsupported_refusals"] - before["session"]["unsupported_refusals"],
-          len(asked), "refusals counted by the server")
-    check(after["activity"]["archive_scans"], before["activity"]["archive_scans"],
-          "a refusal reads nothing")
+          len(unsupported), "unsupported operations counted by the server")
+    check(after["activity"], before["activity"], "refusals start no jobs and do no work")
     return found
 
 

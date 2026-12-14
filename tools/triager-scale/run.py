@@ -45,7 +45,7 @@ if __package__:
         sha256_of,
     )
     from .scale_reduce import expected_tally, page_through, paging, reduce, regions, tally_of
-    from .scale_views import excerpts, refusals, warm
+    from .scale_views import excerpts, projection_estimates, refusals, warm
     from .scale_allocation import (
         ALLOCATION_FIELDS, POOL_FIELDS, allocate, check_allocation, reopen, slots_of,
         unchanged,
@@ -56,7 +56,7 @@ else:
         sha256_of,
     )
     from scale_reduce import expected_tally, page_through, paging, reduce, regions, tally_of
-    from scale_views import excerpts, refusals, warm
+    from scale_views import excerpts, projection_estimates, refusals, warm
     from scale_allocation import (
         ALLOCATION_FIELDS, POOL_FIELDS, allocate, check_allocation, reopen, slots_of,
         unchanged,
@@ -96,6 +96,7 @@ def leg(args):
         report["regions"] = regions(server, handles, oracle)
         report["paging"] = paging(server, handles, oracle, args.page_sizes)
         report["warm"] = warm(server, handles, oracle)
+        report["projection_estimates"] = projection_estimates(server, handles)
         report["refused"] = refusals(server, handles)
         report["excerpts"] = excerpts(server, handles, oracle)
         report["allocate"] = allocate(server, handles, oracle, costs)
