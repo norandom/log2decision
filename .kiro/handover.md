@@ -14,12 +14,11 @@
 
 - `l2d-encoder` (6e45396) split eight source files and fourteen integration-test or support files. The largest resulting files have 399 lines. Four runs on each side gave 162 passed, 24 ignored and one filtered host-device query. The reviewer checked 597 function bodies and the rendered public API. Evidence is in `split-400/encoder-20261214/`.
 
-**Next, in this order:**
+**400-line refactor complete (14 December).** Commit 9b3edd0 split the final five eval files, 16 CLI files and 12 Python files. The guard now covers 812 Rust files under `crates/` and 81 Python files under `tools/`, with zero exceptions. The largest Rust file has 400 lines. The largest Python file has 364.
 
-1. Split the five remaining files in `l2d-eval`.
-2. Continue with `l2d-cli` (16), then `tools/` (12, including the core leg of `tools/triager-scale/run.py` for task 3.1).
+The four paired runs for each Rust crate retained the original results. Eval passed 52 tests with one ignored. The CLI passed 112 with one ignored. Workspace formatting, Clippy and the file-size guard passed. The Python checks covered 51 provisioning tests, 11 science tests, module exports, CLI help and oracle output.
 
-The allow list has 33 entries. All belong to those three groups.
+Commit d3e5089 updated the core scale harness for task 3.1. On a snapshot without projections, it checks that field and histogram inspection return a rescan estimate without scanning the archive. It checks unsupported operations and refinements that require projections separately. The streamed, spill and tight legs passed on 24,008 records. Replaying the named-field and histogram rescans read the archive once each and scored zero rows. A separate service issue remains open. On a snapshot without projections, a fields summary with no named field offers a rescan with an empty projection declaration. Replaying it returns invalid_arguments. Evidence for the refactor and the core leg is under `split-400/final33/`.
 
 **How a unit is run** (owner decisions of 5 and 7 December; reusable briefs since 8 December):
 - The four briefs are in `D:\BuildArtifacts\log2decision\split-400\briefs\`: `source-unit.md` and `test-unit.md` for the implementer, `source-review.md` and `test-review.md` for the reviewer. They hold every rule of the method, including all the rules the reviews added (step 10 below lists them). A unit's prompt says "read the brief" and adds only the particulars: unit, crate, files with lengths, HEAD, evidence folder `split-400\<UNIT>\`, the crate's state (test counts, doc warnings, ignored tests), and what is particular to the files. A review prompt adds the old → new files and the implementer's declared points as numbered questions.
@@ -27,7 +26,7 @@ The allow list has 33 entries. All belong to those three groups.
 - On 14 December the owner approved parallel Codex implementation for B4 and B5. A separate reviewer checked both units. The B5 implementer edited and checked the source in a detached worktree. The coordinator ran Cargo serially on the integrated tree.
 - Each unit's style findings go to `D:\BuildArtifacts\log2decision\split-400\followups.md`, not into the unit.
 - The machine is shared: another project (`D:\Source\drift-rdp`) runs long cargo jobs. Every cargo run waits until no cargo or rustc process runs and RAM is below 85 % (the laptop kills at 92 %); waits of up to 45 minutes are normal. Never stop a process this work did not start. Logs go under `D:\BuildArtifacts\log2decision\`, never into the repository (two agents left logs in the repository root; both were removed).
-- 35 tracked `.rs` files are LF in the working tree (`core.autocrlf=true`); every file a unit writes is CRLF, and proofs compare content with line endings normalised.
+- 33 tracked `.rs` files are LF in the working tree (`core.autocrlf=true`); every file a unit writes is CRLF, and proofs compare content with line endings normalised.
 - In OpenCode: `C:\Users\mariu\Source` is a junction to `D:\Source`, so the session's working directory is the repository. The Skill tool offers `kiro-review` but not the beautiful-rust skills: a subagent reads the `SKILL.md` of `rust-best-practices` or `rust-review` under `C:\Users\mariu\.claude\plugins\cache\beautiful-rust\beautiful-rust\1.6.0\skills\` instead, and says so in its report. The provider `opencode`, the only one with Opus there, refused its API key on 8 December as expired: a subagent on one of its models fails at its first call and runs nothing. The usage limit of the model (a window of five hours) stopped the review of B2 on 9 December at 11:07; the same reviewer session was resumed at 13:48, after the reset, with its scripts and outputs intact: resume, never start again.
 
 **Waiting for the owner** (asked on 8 December, no answer yet; do nothing about them unasked):
