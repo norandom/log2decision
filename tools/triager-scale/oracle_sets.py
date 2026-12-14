@@ -1,0 +1,345 @@
+"""Build archive membership, selection and allocation reference results."""
+
+import array
+import bisect
+import fnmatch
+import hashlib
+import json
+import math
+import re
+import struct
+import zipfile
+from pathlib import Path
+
+
+LINE_BITS = 40
+OUT, IN, UNKNOWN, ABSTAINED = 0, 1, 2, 3
+MASK = (1 << 128) - 1
+REGEX = r"event=http_(get|post) .* status=5\d\d "
+LITERAL = "status=404"
+
+
+def record_id(position: int) -> str:
+    return f"r-{position:016x}"
+
+
+def read_archive(path: Path, patterns, max_record_bytes: int):
+    """The distinct originals of the selected text entries, in order of first
+    occurrence: first positions, occurrence counts and filter flags."""
+    index = {}
+    first = array.array("Q")
+    count = array.array("L")
+    flags = bytearray()
+    regex = re.compile(REGEX)
+    report = {
+        "entries_read": 0, "entries_excluded": 0, "entries_unsupported": 0,
+        "records": 0, "accepted_occurrences": 0,
+        "skipped": {"empty line": 0, "line is not valid UTF-8": 0,
+                    "longer than the maximum record length": 0},
+        "bytes_unpacked_selected": 0, "bytes_packed_selected": 0,
+        "entry_records": {},
+    }
+    with zipfile.ZipFile(path) as archive:
+        for entry, info in enumerate(archive.infolist()):
+            name = info.filename
+            if info.is_dir() or not any(fnmatch.fnmatchcase(name, p) for p in patterns):
+                report["entries_excluded"] += 1
+                continue
+            report["bytes_unpacked_selected"] += info.file_size
+            report["bytes_packed_selected"] += info.compress_size
+            with archive.open(info) as member:
+                head = member.read(8192)
+            text_head = b"\0" not in head
+            if text_head:
+                try:
+                    head.decode("utf-8")
+                except UnicodeDecodeError as error:
+                    # A character cut by the end of the head is no evidence.
+                    text_head = error.start >= len(head) - 3 and len(head) == 8192
+            if not text_head:
+                report["entries_unsupported"] += 1
+                continue
+            report["entries_read"] += 1
+            records = 0
+            with archive.open(info) as member:
+                for number, raw in enumerate(member, start=1):
+                    records += 1
+                    line = raw[:-1] if raw.endswith(b"\n") else raw
+                    if line.endswith(b"\r"):
+                        line = line[:-1]
+                    if not line:
+                        report["skipped"]["empty line"] += 1
+                        continue
+                    if len(line) > max_record_bytes:
+                        report["skipped"]["longer than the maximum record length"] += 1
+                        continue
+                    try:
+                        text = line.decode("utf-8")
+                    except UnicodeDecodeError:
+                        report["skipped"]["line is not valid UTF-8"] += 1
+                        continue
+                    report["accepted_occurrences"] += 1
+                    digest = hashlib.blake2b(line, digest_size=16).digest()
+                    at = index.get(digest)
+                    if at is None:
+                        index[digest] = len(first)
+                        first.append(entry << LINE_BITS | number)
+                        count.append(1)
+                        flags.append(
+                            ("login" in text)
+                            | (regex.search(text) is not None) << 1
+                            | (LITERAL in text) << 2
+                        )
+                    else:
+                        count[at] += 1
+            report["entry_records"][name] = records
+            report["records"] += records
+    report["distinct_originals"] = len(first)
+    report["skipped_records"] = sum(report["skipped"].values())
+    return first, count, flags, report
+
+
+def row_of(first, position: int) -> int:
+    at = bisect.bisect_left(first, position)
+    if at == len(first) or first[at] != position:
+        raise SystemExit(f"{record_id(position)} names no original of the archive")
+    return at
+
+
+def read_scores(directory: Path, first):
+    """The ratio `l2d baseline score` wrote for every original; NaN where none."""
+    import polars
+
+    scores = array.array("d", [math.nan]) * len(first)
+    seen = 0
+    for part in sorted(directory.glob("scores-*.parquet")):
+        frame = polars.read_parquet(part, columns=["entry", "line", "ratio"])
+        for entry, line, ratio in zip(
+            frame["entry"].to_list(), frame["line"].to_list(), frame["ratio"].to_list()
+        ):
+            scores[row_of(first, entry << LINE_BITS | line)] = (
+                math.nan if ratio is None else ratio
+            )
+            seen += 1
+    if seen != len(first):
+        raise SystemExit(f"the score parts hold {seen} rows and the archive {len(first)} originals")
+    return scores
+
+
+def read_membership(path: Path, first):
+    """JSON lines: one {"id": record handle, "state": in|out|abstain} object a line."""
+    codes = bytearray([UNKNOWN]) * len(first)
+    with path.open("rb") as lines:
+        for number, raw in enumerate(lines, start=1):
+            line = json.loads(raw)
+            if not isinstance(line, dict) or set(line) != {"id", "state"}:
+                raise SystemExit(f"line {number} of {path} is no membership line")
+            handle, outcome = line["id"], line["state"]
+            code = {"in": IN, "out": OUT, "abstain": ABSTAINED}[outcome]
+            row = row_of(first, int(handle[2:], 16))
+            if codes[row] != UNKNOWN and codes[row] != code:
+                raise SystemExit(f"line {number} of {path} conflicts with a line before it")
+            codes[row] = code
+    return codes
+
+
+def state(code: int) -> int:
+    return UNKNOWN if code == ABSTAINED else code
+
+
+def both(a: int, b: int) -> int:
+    if a == OUT or b == OUT:
+        return OUT
+    return IN if a == IN and b == IN else UNKNOWN
+
+
+def either(a: int, b: int) -> int:
+    if a == IN or b == IN:
+        return IN
+    return OUT if a == OUT and b == OUT else UNKNOWN
+
+
+def negate(a: int) -> int:
+    return (IN, OUT, UNKNOWN)[a]
+
+
+def selection(codes, parent):
+    """A producer's codes within `parent`: outside it nothing is evaluated."""
+    if parent is None:
+        return bytearray(codes)
+    return bytearray(c if p == IN else UNKNOWN for c, p in zip(codes, parent))
+
+
+def view(evaluated, parent):
+    """An expression within `parent`: outside it nothing is in."""
+    if parent is None:
+        return bytearray(evaluated)
+    return bytearray(
+        OUT if state(p) == OUT else both(state(p), e) for e, p in zip(evaluated, parent)
+    )
+
+
+def tally(codes, parent, first, count):
+    """Counts among the members of `parent`, what lies outside it, and the digest
+    over every original that is not out."""
+    originals = [0, 0, 0]
+    occurrences = [0, 0, 0]
+    abstained = [0, 0]
+    outside = [0, 0]
+    total = 0
+    for row, code in enumerate(codes):
+        s = state(code)
+        if parent is None or parent[row] == IN:
+            originals[s] += 1
+            occurrences[s] += count[row]
+            if code == ABSTAINED:
+                abstained[0] += 1
+                abstained[1] += count[row]
+        else:
+            outside[0] += 1
+            outside[1] += count[row]
+        if s != OUT:
+            part = hashlib.sha256(first[row].to_bytes(8, "little") + bytes([s])).digest()[:16]
+            total = (total + int.from_bytes(part, "little")) & MASK
+    return {
+        "revision": f"{total:032x}",
+        "counts": {"parent": sum(originals), "in": originals[IN], "out": originals[OUT],
+                   "unknown": originals[UNKNOWN]},
+        "occurrence_counts": {"parent": sum(occurrences), "in": occurrences[IN],
+                              "out": occurrences[OUT], "unknown": occurrences[UNKNOWN]},
+        "abstained": abstained,
+        "outside_scope": outside,
+    }
+
+
+def ordered(codes, first, limit=None):
+    """The record IDs of the members in order, as a digest with its ends."""
+    digest = hashlib.sha256()
+    ids = []
+    members = 0
+    for row, code in enumerate(codes):
+        if code == IN:
+            members += 1
+            if limit is None or members <= limit:
+                handle = record_id(first[row])
+                digest.update(handle.encode() + b"\n")
+                ids.append(handle)
+    return {"members": members, "listed": len(ids), "sha256": digest.hexdigest(),
+            "first": ids[:3], "last": ids[-3:]}
+
+
+def regions(names, sets, parent, count):
+    table = {}
+    for row in range(len(count)):
+        if parent is not None and parent[row] != IN:
+            continue
+        key = "/".join(("out", "in", "not_evaluated")[state(sets[name][row])] for name in names)
+        cell = table.setdefault(key, [0, 0])
+        cell[0] += 1
+        cell[1] += count[row]
+    return table
+
+
+def audit_key(handle: str, seed: int) -> int:
+    """`l2d_decide::policy::audit_key`: 64-bit FNV-1a whose basis is XOR `seed`."""
+    value = 0xCBF29CE484222325 ^ seed
+    for byte in handle.encode():
+        value = ((value ^ byte) * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
+    return value
+
+
+def as_f32(value: float) -> float:
+    """The score as the server keeps it: rounded to the nearest f32."""
+    return struct.unpack("<f", struct.pack("<f", value))[0]
+
+
+# The budget the allocation leg submits: three named pools over D and C, the seed of
+# the fixture for the audit. `run.py` reads it from the oracle.
+ALLOCATION_SEED = 20261125
+BUDGET = {
+    "total": 200, "duplicate_rule": "first_pool_wins", "shortfall": "leave_unfilled",
+    "pools": [
+        {"name": "general", "limit": 120, "from": {"intersection": ["d", "c"]},
+         "order": ["score_desc", "record_id_ascending"]},
+        {"name": "unfamiliar", "limit": 40,
+         "from": {"intersection": ["d", {"state": {"set": "c", "is": "not_evaluated"}}]},
+         "order": ["record_id_ascending"]},
+        {"name": "audit", "limit": 40, "from": {"difference": ["d", "c"]},
+         "order": ["seeded_hash", "record_id_ascending"], "seed": ALLOCATION_SEED},
+    ],
+}
+
+
+def allocation(sets, scores, first, count):
+    """The final work set of BUDGET over the candidate D ∩ C, from the codes alone:
+    every pool in order takes its first `limit` members in its own order that no
+    pool before it took (first pool wins; a shortfall stays unfilled)."""
+    d = [state(code) for code in sets["d"]]
+    c = [state(code) for code in sets["c"]]
+    candidate = [both(x, y) for x, y in zip(d, c)]
+    populations = [
+        [both(x, y) for x, y in zip(d, c)],
+        [both(x, IN if y == UNKNOWN else OUT) for x, y in zip(d, c)],
+        [both(x, negate(y)) for x, y in zip(d, c)],
+    ]
+    keys = [
+        lambda row: (-as_f32(scores[row]), first[row]),
+        lambda row: first[row],
+        lambda row: (audit_key(record_id(first[row]), ALLOCATION_SEED), first[row]),
+    ]
+    taken = {}
+    slots = []
+    pools = []
+    for index, (pool, population, key) in enumerate(zip(BUDGET["pools"], populations, keys)):
+        members = sorted((row for row, code in enumerate(population) if code == IN), key=key)
+        picked = []
+        for row in members:
+            if len(picked) == pool["limit"]:
+                break
+            if row not in taken:
+                taken[row] = index
+                picked.append(row)
+        slots.extend((row, pool["name"]) for row in picked)
+        pools.append({"name": pool["name"], "members": members, "picked": picked})
+    outcomes = []
+    for index, pool in enumerate(pools):
+        members = pool["members"]
+        deferred = [row for row in members if row not in taken]
+        outcomes.append({
+            "name": pool["name"], "limit": BUDGET["pools"][index]["limit"],
+            "selected": len(pool["picked"]),
+            "eligible": {"distinct_originals": len(members),
+                         "occurrences": sum(count[row] for row in members)},
+            "taken_by_other_pools": sum(1 for row in members if taken.get(row, index) != index),
+            "deferred": {"distinct_originals": len(deferred),
+                         "occurrences": sum(count[row] for row in deferred)},
+            "outside_candidate": sum(1 for row in pool["picked"] if candidate[row] != IN),
+        })
+    eligible = [row for row in range(len(first))
+                if candidate[row] == IN or any(p[row] == IN for p in populations)]
+    deferred = [row for row in eligible if row not in taken]
+    final = bytearray(OUT for _ in first)
+    for row, _ in slots:
+        final[row] = IN
+    digest = hashlib.sha256()
+    for row, pool in slots:
+        digest.update(f"{record_id(first[row])} {pool}\n".encode())
+    unknown = [row for row in range(len(first)) if candidate[row] == UNKNOWN]
+    found = {
+        "budget": BUDGET,
+        "capacity": BUDGET["total"], "selected": len(slots),
+        "unused": BUDGET["total"] - len(slots),
+        "pools": outcomes,
+        "candidate": {"distinct_originals": candidate.count(IN),
+                      "occurrences": sum(count[row] for row, code in enumerate(candidate)
+                                         if code == IN),
+                      "not_evaluated": {"distinct_originals": len(unknown),
+                                        "occurrences": sum(count[row] for row in unknown)}},
+        "deferred": {"distinct_originals": len(deferred),
+                     "occurrences": sum(count[row] for row in deferred)},
+        "outside_candidate": sum(outcome["outside_candidate"] for outcome in outcomes),
+        "slots": {"listed": len(slots), "sha256": digest.hexdigest(),
+                  "first": [[record_id(first[row]), pool] for row, pool in slots[:3]],
+                  "last": [[record_id(first[row]), pool] for row, pool in slots[-3:]]},
+    }
+    return found, final

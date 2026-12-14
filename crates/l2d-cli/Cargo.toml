@@ -23,7 +23,7 @@ clap.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
-# Write the archives `tests/archive.rs` gives to the binary.
+# Write the archives `tests/archive/main.rs` gives to the binary.
 [dev-dependencies]
 zip.workspace = true
 flate2.workspace = true

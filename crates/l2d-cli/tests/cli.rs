@@ -3,7 +3,7 @@
 //! Every operation of the design's command table is reachable, accepts `--json`, and, until
 //! its task wires it, fails with a non-zero exit code and one line stating what failed.
 //! The operations task 1.11 wired (`ingest`, `baseline fit`, `baseline score`,
-//! `calibrate`, `triage`) are tested in `tests/commands.rs`.
+//! `calibrate`, `triage`) are tested in `tests/commands/main.rs`.
 
 use std::process::{Command, Output};
 

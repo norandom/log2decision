@@ -1,6 +1,6 @@
 //! Triager task 1.2: the MCP stdio adapter and the line-oriented CLI adapter over the
 //! shared operations (requirements 4.1, 4.2 and 4.3). The adapter is driven here with
-//! in-memory streams; `l2d-cli`'s `tests/mcp.rs` drives the built binary.
+//! in-memory streams; `l2d-cli`'s `tests/mcp/main.rs` drives the built binary.
 
 mod support;
 
