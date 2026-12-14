@@ -3,8 +3,6 @@
 crates/l2d-baseline/tests/hashing.rs 584
 crates/l2d-baseline/tests/logreg.rs 1051
 crates/l2d-baseline/tests/markscore_memory.rs 700
-crates/l2d-baseline/tests/markscore.rs 1269
-crates/l2d-baseline/tests/redact.rs 1283
 crates/l2d-cli/src/cmd/analyst.rs 422
 crates/l2d-cli/src/cmd/baseline_archive.rs 546
 crates/l2d-cli/src/cmd/baseline.rs 512
